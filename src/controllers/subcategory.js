@@ -1,6 +1,8 @@
 import slugify from "slugify";
+import mongoose from "mongoose";
 import { deleteLocalFile } from "../config/multer.js";
 import SubCategory from "../models/subcategory.modal.js";
+import Category from "../models/category.model.js";
 
 /* =========================
    CREATE CATEGORY
@@ -210,9 +212,22 @@ export const getSubCategoriesByCategory = async (req, res) => {
     const { categoryId } = req.params;
     const { gender } = req.query;
 
+    let targetCatId = categoryId;
+    if (!mongoose.isValidObjectId(categoryId)) {
+      const cat = await Category.findOne({ slug: categoryId });
+      if (cat) {
+        targetCatId = cat._id;
+      } else {
+        return res.status(200).json({
+          success: true,
+          subcategories: [],
+        });
+      }
+    }
+
     // base filter
     let filter = {
-      categoryId,
+      categoryId: targetCatId,
       isActive: true,
     };
 

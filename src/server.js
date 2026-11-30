@@ -38,23 +38,9 @@ const server = http.createServer(app);
 connectDB();
 setupBullBoard(app);
 
-const allowedOrigins = [
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "http://127.0.0.1:5173",
-];
 app.use(
     cors({
-        origin: function (origin, callback) {
-            // allow server-to-server / postman
-            if (!origin) return callback(null, true);
-
-            if (allowedOrigins.includes(origin)) {
-                callback(null, true);
-            } else {
-                callback(new Error("Not allowed by CORS"));
-            }
-        },
+        origin: true,
         credentials: true,
         methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
         allowedHeaders: ["Content-Type", "Authorization"],
@@ -66,6 +52,24 @@ initSocket(server);
 app.use(express.json());
 // test routes elastic search and redis and welcome message
 app.use("/api/test", testRouter);
+// Root & API Health Check
+app.get(["/", "/api"], (req, res) => {
+    res.status(200).json({
+        success: true,
+        message: "Wearaah Luxury API Server is running",
+        status: "healthy",
+        timestamp: new Date().toISOString(),
+        endpoints: {
+            products: "/api/product/web",
+            categories: "/api/category",
+            subcategories: "/api/subcategory",
+            banners: "/api/banner",
+            brands: "/api/brand/web",
+            faqs: "/api/faq"
+        }
+    });
+});
+
 //service routes
 app.use("/uploads", express.static("uploads"));
 
@@ -122,10 +126,7 @@ app.use((err, req, res, next) => {
 
 export default app;
 
-// server.listen(process.env.PORT, () => {
-//     console.log(`Server running on port ${process.env.PORT}`);
-// });
-
-server.listen(5000, () => {
-    console.log("Server running on port 5000");
+const PORT = process.env.PORT || 5001;
+server.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
 });

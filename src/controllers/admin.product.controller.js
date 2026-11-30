@@ -500,7 +500,9 @@ export const getProductsForWeb = async (req, res) => {
     const toObjectIds = (value) => {
       if (!value) return [];
       const arr = Array.isArray(value) ? value : [value];
-      return arr.map((id) => new mongoose.Types.ObjectId(id));
+      return arr
+        .filter((id) => mongoose.isValidObjectId(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
     };
 
     const productMatch = { isActive: true };
@@ -521,15 +523,47 @@ export const getProductsForWeb = async (req, res) => {
     }
 
     if (category) {
-      productMatch.categoryId = new mongoose.Types.ObjectId(category);
+      if (mongoose.isValidObjectId(category)) {
+        productMatch.categoryId = new mongoose.Types.ObjectId(category);
+      } else {
+        const cat = await Category.findOne({ slug: category });
+        if (cat) {
+          productMatch.categoryId = cat._id;
+        } else {
+          return res.json({
+            success: true,
+            count: 0,
+            currentPage: pageNumber,
+            totalPages: 0,
+            products: [],
+          });
+        }
+      }
     }
 
     if (subCategory) {
-      productMatch.subCategoryId = new mongoose.Types.ObjectId(subCategory);
+      if (mongoose.isValidObjectId(subCategory)) {
+        productMatch.subCategoryId = new mongoose.Types.ObjectId(subCategory);
+      } else {
+        const subCat = await SubCategory.findOne({ slug: subCategory });
+        if (subCat) {
+          productMatch.subCategoryId = subCat._id;
+        } else {
+          return res.json({
+            success: true,
+            count: 0,
+            currentPage: pageNumber,
+            totalPages: 0,
+            products: [],
+          });
+        }
+      }
     }
     if (brand) {
       const brands = toObjectIds(brand);
-      productMatch.brandId = { $in: brands };
+      if (brands.length > 0) {
+        productMatch.brandId = { $in: brands };
+      }
     }
     if (gender) {
       const genders = Array.isArray(gender) ? gender : gender.split(",");

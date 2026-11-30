@@ -1,8 +1,14 @@
 import { Queue } from "bullmq";
-import redis from "../middlewares/redis";
+import redis from "../middlewares/redis.js";
 
-const deadQueue = new Queue("deadQueue", {
-    connection: redis
-});
+let deadQueue = {
+    add: async () => {}
+};
+
+if (redis) {
+    deadQueue = new Queue("deadQueue", {
+        connection: redis
+    });
+}
 
 export default deadQueue;
