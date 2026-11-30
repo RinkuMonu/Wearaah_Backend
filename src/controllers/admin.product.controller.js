@@ -1,4 +1,4 @@
-import Product from "../models/product.model.js";
+﻿import Product from "../models/product.model.js";
 import ProductVariant from "../models/productVariant.model.js";
 import Category from "../models/category.model.js";
 import SubCategory from "../models/subcategory.modal.js";
@@ -267,7 +267,7 @@ export const getProducts = async (req, res) => {
 
     const variantMatch = {};
 
-    // 👤 CUSTOMER
+    // ðŸ‘¤ CUSTOMER
     if (!isPrivileged) {
       // variantMatch.isActive = true;
       // variantMatch.stock = { $gt: 0 };
@@ -318,7 +318,7 @@ export const getProducts = async (req, res) => {
         },
       },
 
-      /* ---------- CUSTOMER → REMOVE EMPTY PRODUCTS ---------- */
+      /* ---------- CUSTOMER â†’ REMOVE EMPTY PRODUCTS ---------- */
 
       // ...(!isPrivileged
       //   ? [{ $match: { variants: { $ne: [] } } }]
@@ -441,8 +441,10 @@ export const getProducts = async (req, res) => {
     return res.json({
       success: true,
       count: totalCount,
+      totalProducts: totalCount,
       currentPage: pageNumber,
       totalPages: Math.ceil(totalCount / pageSize),
+      limit: pageSize,
       products,
     });
   } catch (error) {
@@ -493,8 +495,9 @@ export const getProductsForWeb = async (req, res) => {
       "isNewArrival",
     ];
 
-    const pageNumber = Number(page);
-    const pageSize = Number(limit);
+    const pageNumber = Math.max(1, Math.floor(Number(page)) || 1);
+    const pageSizeRaw = Math.floor(Number(limit));
+    const pageSize = pageSizeRaw > 0 ? Math.min(pageSizeRaw, 50) : 10;
     const skip = (pageNumber - 1) * pageSize;
 
     const toObjectIds = (value) => {
@@ -512,7 +515,7 @@ export const getProductsForWeb = async (req, res) => {
 
       const values = Array.isArray(value) ? value : value.split(",");
 
-      // 🔥 specifications ke andar search karo
+      // ðŸ”¥ specifications ke andar search karo
       productMatch[`specifications.${key}`] = {
         $in: values,
       };
@@ -533,8 +536,10 @@ export const getProductsForWeb = async (req, res) => {
           return res.json({
             success: true,
             count: 0,
+            totalProducts: 0,
             currentPage: pageNumber,
             totalPages: 0,
+            limit: pageSize,
             products: [],
           });
         }
@@ -552,8 +557,10 @@ export const getProductsForWeb = async (req, res) => {
           return res.json({
             success: true,
             count: 0,
+            totalProducts: 0,
             currentPage: pageNumber,
             totalPages: 0,
+            limit: pageSize,
             products: [],
           });
         }
@@ -686,18 +693,19 @@ export const getProductsForWeb = async (req, res) => {
           sizeValue: 1,
           colorValue: 1,
           totalVariants: 1,
+          createdAt: 1,
         },
       },
     ];
 
     /* ---------------- SORT ---------------- */
 
-    if (sort === "price_low") {
-      pipeline.push({ $sort: { startingPrice: 1 } });
-    }
-
-    if (sort === "price_high") {
-      pipeline.push({ $sort: { startingPrice: -1 } });
+    if (sort === "new") {
+      pipeline.push({ $sort: { createdAt: -1, _id: -1 } });
+    } else if (sort === "price_asc" || sort === "price_low") {
+      pipeline.push({ $sort: { startingPrice: 1, _id: 1 } });
+    } else if (sort === "price_desc" || sort === "price_high") {
+      pipeline.push({ $sort: { startingPrice: -1, _id: 1 } });
     }
 
     /* ---------------- PAGINATION ---------------- */
@@ -717,8 +725,10 @@ export const getProductsForWeb = async (req, res) => {
     return res.json({
       success: true,
       count: totalCount,
+      totalProducts: totalCount,
       currentPage: pageNumber,
       totalPages: Math.ceil(totalCount / pageSize),
+      limit: pageSize,
       products,
     });
   } catch (error) {
@@ -753,22 +763,22 @@ export const getQcProducts = async (req, res) => {
       isNewVariantAdd: true,
     };
 
-    // 🔍 Search by product name
+    // ðŸ” Search by product name
     if (search) {
       match.name = { $regex: search, $options: "i" };
     }
 
-    // 📂 Category filter
+    // ðŸ“‚ Category filter
     if (category) {
       match.categoryId = new mongoose.Types.ObjectId(category);
     }
 
-    // 🏷 Brand filter
+    // ðŸ· Brand filter
     if (brand) {
       match.brandId = new mongoose.Types.ObjectId(brand);
     }
 
-    // 👤 Seller filter
+    // ðŸ‘¤ Seller filter
     if (sellerId) {
       match.sellerId = new mongoose.Types.ObjectId(sellerId);
     }
@@ -818,46 +828,188 @@ export const getQcProducts = async (req, res) => {
 
 /* =========================
    GET PRODUCT BY ID
-   GET /api/products/:id
+   GET /api/product/:id
 ========================= */
 export const getProductById = async (req, res) => {
   try {
+    const identifier = String(req.params.id || "").trim();
+
+    if (!identifier) {
+      return res.status(400).json({
+        success: false,
+        message: "Product ID is required",
+      });
+    }
+
     let product;
-    if (req.params.id) {
-      product = await Product.findOne({
-        _id: req.params.id,
-        isActive: true,
-      });
+    if (mongoose.isValidObjectId(identifier)) {
+      product = await Product.findOne({ _id: identifier, isActive: true })
+        .populate("brandId", "name slug logo")
+        .populate("categoryId", "name slug")
+        .populate("subCategoryId", "name slug")
+        .lean();
     } else {
-      product = await Product.findOne({
-        slug: req.params.slug,
-        isActive: true,
-      });
+      product = await Product.findOne({ slug: identifier, isActive: true })
+        .populate("brandId", "name slug logo")
+        .populate("categoryId", "name slug")
+        .populate("subCategoryId", "name slug")
+        .lean();
     }
 
     if (!product) {
-      return res.status(404).json({
+      return res.status(mongoose.isValidObjectId(identifier) ? 404 : 400).json({
         success: false,
-        message: "Product not found",
+        message: mongoose.isValidObjectId(identifier)
+          ? "Product not found"
+          : "Invalid product ID",
       });
     }
 
-    // 🔥 Only in-stock variants
     const variants = await ProductVariant.find({
       productId: product._id,
       isActive: true,
+      status: "approved",
       stock: { $gt: 0 },
-    });
+    })
+      .select("-pricing.costPrice")
+      .sort({ "pricing.sellingPrice": 1, size: 1 })
+      .lean();
+
+    const fallbackSizes = ["30", "32", "34", "36", "38"];
+    const availableSizes = [...new Set(variants.map((v) => String(v.size)).filter(Boolean))];
+    const availableSizeList = availableSizes.length ? availableSizes : fallbackSizes;
+
+    const colorMap = new Map();
+    for (const v of variants) {
+      const color = String(v.color || "").trim().toLowerCase();
+      if (!color) continue;
+      if (!colorMap.has(color)) {
+        colorMap.set(color, {
+          name: color,
+          label: color.replace(/\b\w/g, (c) => c.toUpperCase()),
+          images: [],
+        });
+      }
+      const entry = colorMap.get(color);
+      const imgs = Array.isArray(v.variantImages) ? v.variantImages.filter(Boolean) : [];
+      for (const img of imgs) {
+        if (!entry.images.includes(img)) entry.images.push(img);
+      }
+    }
+
+    const availableColors = Array.from(colorMap.values()).map((c) => ({
+      ...c,
+      images: c.images.length ? c.images : (product.productImage || []),
+    }));
+
+    const allVariantImages = variants.flatMap((v) => (Array.isArray(v.variantImages) ? v.variantImages : [])).filter(Boolean);
+    const productImages = Array.isArray(product.productImage) ? product.productImage.filter(Boolean) : [];
+    const galleryImages = [...new Set([...productImages, ...allVariantImages])];
+
+    const sellingPrices = variants.map((v) => Number(v?.pricing?.sellingPrice)).filter((n) => Number.isFinite(n) && n > 0);
+    const mrps = variants.map((v) => Number(v?.pricing?.mrp)).filter((n) => Number.isFinite(n) && n > 0);
+    const sellingPrice = sellingPrices.length ? Math.min(...sellingPrices) : 0;
+    const mrp = mrps.length ? Math.max(...mrps) : sellingPrice;
+    const discountPercentage = mrp > 0 && mrp > sellingPrice ? Math.round(((mrp - sellingPrice) / mrp) * 100) : 0;
+
+    const sizeGuide = {
+      title: "Size Guide",
+      unit: "inches",
+      note: "Measurements may vary by 0.5 inch.",
+      columns: ["Size", "Waist", "Hip", "Length"],
+      rows: [
+        { size: "30", waist: "30", hip: "36", length: "39" },
+        { size: "32", waist: "32", hip: "38", length: "40" },
+        { size: "34", waist: "34", hip: "40", length: "40" },
+        { size: "36", waist: "36", hip: "42", length: "41" },
+        { size: "38", waist: "38", hip: "44", length: "41" },
+      ].filter((r) => availableSizeList.includes(r.size)),
+    };
+
+    const spec = product.specifications && typeof product.specifications === "object" ? product.specifications : {};
+    const getSpec = (...keys) => {
+      for (const k of keys) {
+        if (spec[k] !== undefined && spec[k] !== null && String(spec[k]).trim() !== "") return String(spec[k]).trim();
+        const lower = k.toLowerCase();
+        for (const [sk, sv] of Object.entries(spec)) {
+          if (String(sk).toLowerCase() === lower && sv !== undefined && sv !== null && String(sv).trim() !== "") return String(sv).trim();
+        }
+      }
+      return "";
+    };
+
+    const productInformation = {
+      description: product.description || "",
+      trend: product.trend || getSpec("Trend"),
+      collectionName: product.collectionName || getSpec("Collection Name", "Collection"),
+      print: product.print || getSpec("Print"),
+      fit: product.fit || getSpec("Fit"),
+      fabric: product.fabric || getSpec("Fabric", "Material"),
+      occasion: product.occasion || getSpec("Occasion"),
+      pattern: product.pattern || getSpec("Pattern"),
+      packageWeight: product.packageWeight || getSpec("Package Weight", "Weight"),
+      careInstruction: product.careInstruction || getSpec("Care Instruction", "Care Instructions", "Care"),
+      moreInfo: product.moreInfo || getSpec("More Info", "More Information"),
+    };
 
     return res.status(200).json({
       success: true,
-      product,
+      message: "Product details fetched successfully",
+      product: {
+        ...product,
+        brand: product.brandId,
+        category: product.categoryId,
+        subCategory: product.subCategoryId,
+      },
       variants,
+      productDetails: {
+        _id: product._id,
+        name: product.name,
+        slug: product.slug,
+        description: product.description,
+        trend: productInformation.trend,
+        collectionName: productInformation.collectionName,
+        print: productInformation.print,
+        fit: productInformation.fit,
+        fabric: productInformation.fabric,
+        occasion: productInformation.occasion,
+        pattern: productInformation.pattern,
+        packageWeight: productInformation.packageWeight,
+        careInstruction: productInformation.careInstruction,
+        moreInfo: productInformation.moreInfo,
+        productInformation,
+        productImages: galleryImages,
+        images: galleryImages,
+        mainImage: galleryImages[0] || null,
+        thumbnail: galleryImages[0] || null,
+        galleryImages,
+        brand: product.brandId,
+        category: product.categoryId,
+        subCategory: product.subCategoryId,
+        sellingPrice,
+        mrp,
+        discountPercentage,
+        availableColors,
+        availableSizes: availableSizeList,
+        sizeGuide,
+        quantity: {
+          min: 1,
+          max: Math.max(1, Math.max(...variants.map((v) => Number(v.stock) || 0), 1)),
+          default: 1,
+        },
+        addToCart: {
+          endpoint: "/api/cart/add",
+          method: "POST",
+          requiredFields: ["productId", "variantId", "quantity"],
+        },
+        variants,
+      },
     });
   } catch (error) {
+    console.error("GET PRODUCT BY ID ERROR:", error);
     return res.status(500).json({
       success: false,
-      message: "Failed to fetch product",
+      message: "Failed to fetch product details",
     });
   }
 };
@@ -888,6 +1040,16 @@ export const updateProduct = async (req, res) => {
       "specifications",
       "returnPolicyDays",
       "keywords",
+      "trend",
+      "collectionName",
+      "print",
+      "fit",
+      "fabric",
+      "occasion",
+      "pattern",
+      "packageWeight",
+      "careInstruction",
+      "moreInfo",
     ];
 
     editableFields.forEach((field) => {
@@ -996,7 +1158,7 @@ export const getFilters = async (req, res) => {
   try {
     const { categoryId } = req.query;
 
-    // 🔹 ALL PRODUCTS PAGE
+    // ðŸ”¹ ALL PRODUCTS PAGE
     if (!categoryId) {
       return res.json({
         success: true,
@@ -1015,7 +1177,7 @@ export const getFilters = async (req, res) => {
       });
     }
 
-    // 🔹 CATEGORY PAGE
+    // ðŸ”¹ CATEGORY PAGE
     const category = await Category.findById(categoryId).select(
       "allowedFilters attributeFilters",
     );
@@ -1085,3 +1247,7 @@ export const adminUpdateProduct = async (req, res) => {
     res.status(500).json({ success: false, message: "Admin update failed" });
   }
 };
+
+
+
+

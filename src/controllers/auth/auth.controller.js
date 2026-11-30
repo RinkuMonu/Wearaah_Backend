@@ -32,7 +32,8 @@ export const generateToken = (user, sessionId) => {
 
 export const registerViaOtp = async (req, res) => {
     try {
-        const { mobile, otp } = req.body;
+        const mobile = String(req.body?.mobile ?? "").trim();
+        const otp = String(req.body?.otp ?? "").trim();
 
         if (!mobile || !otp) {
             return res.status(400).json({
@@ -41,9 +42,23 @@ export const registerViaOtp = async (req, res) => {
             });
         }
 
+        if (!/^[6-9]\d{9}$/.test(mobile)) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 10-digit mobile number starting with 6-9"
+            });
+        }
+
+        if (!/^\d{6}$/.test(otp)) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 6-digit OTP"
+            });
+        }
+
         const otpRecord = await otpModal.findOne({ mobile, otp });
 
-        if (!otpRecord || otpRecord.expiresAt < Date.now()) {
+        if (!otpRecord || otpRecord.expiresAt < new Date()) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid or expired OTP"
@@ -114,9 +129,10 @@ export const registerViaOtp = async (req, res) => {
         });
 
     } catch (err) {
+        console.error("REGISTER VIA OTP ERROR:", err.message);
         res.status(500).json({
             success: false,
-            message: err.message
+            message: "OTP verification failed"
         });
     }
 };

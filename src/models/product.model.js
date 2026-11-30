@@ -92,6 +92,17 @@ const productSchema = new mongoose.Schema(
       of: String,
     },
 
+    trend: { type: String, trim: true, default: "" },
+    collectionName: { type: String, trim: true, default: "" },
+    print: { type: String, trim: true, default: "" },
+    fit: { type: String, trim: true, default: "" },
+    fabric: { type: String, trim: true, default: "" },
+    occasion: { type: String, trim: true, default: "" },
+    pattern: { type: String, trim: true, default: "" },
+    packageWeight: { type: String, trim: true, default: "" },
+    careInstruction: { type: String, trim: true, default: "" },
+    moreInfo: { type: String, trim: true, default: "" },
+
     isdeliveryFree: {
       type: Boolean,
       default: true,
