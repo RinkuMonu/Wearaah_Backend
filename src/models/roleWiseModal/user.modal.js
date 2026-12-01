@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import bcrypt from "bcryptjs";
 import counterModel from "../counter.model.js";
@@ -12,7 +13,6 @@ const userSchema = new mongoose.Schema(
 
         name: {
             type: String,
-            // required: true,
             trim: true
         },
 
@@ -31,7 +31,6 @@ const userSchema = new mongoose.Schema(
 
         password: {
             type: String,
-            // required: true,
             select: false
         },
 
@@ -48,7 +47,7 @@ const userSchema = new mongoose.Schema(
 
         isVerified: {
             type: Boolean,
-            default: false // email / mobile verified
+            default: false
         },
 
         isActive: {
@@ -60,36 +59,37 @@ const userSchema = new mongoose.Schema(
             type: Boolean,
             default: false
         },
-        
+
         blockReason: {
             type: String,
-            // required: function () {
-            //     return this.isActive === false
-            // }
         },
+
         sessionId: String,
         lastLogin: Date,
+
+        // Recently Viewed Products
+        recentlyViewed: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "Product"
+            }
+        ],
     },
     { timestamps: true }
 );
+
 userSchema.index({ role: 1 });
 userSchema.index({ isActive: 1 });
 userSchema.index({ isBlocked: 1 });
 userSchema.index({ createdAt: -1 });
 userSchema.index({ name: "text", email: "text" });
 
-// userSchema.pre("save", async function (next) {
-//     if (!this.isModified("password")) return next();
-
-//     const salt = await bcrypt.genSalt(10);
-//     this.password = await bcrypt.hash(this.password, salt);
-//     next();
-// });
-
+// Password comparison
 userSchema.methods.comparePassword = async function (enteredPassword) {
     return await bcrypt.compare(enteredPassword, this.password);
 };
 
+// Generate platform ID
 userSchema.pre("validate", async function (next) {
     if (!this.platformId) {
         let prefix = "C";

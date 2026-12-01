@@ -28,6 +28,10 @@ import orderQueue from "./queues/orderQueues/order.queue.js";
 import walletTrancation from "./routes/ReportsRoute/report.route.js";
 import addresRouter from "./routes/address.router.js";
 import withdrawalReq from "./routes/withdrawal.routes.js";
+import adminAuthRoutes from "./routes/admin/admin.auth.routes.js";
+import adminDashboardRoutes from "./routes/admin/admin.dashboard.routes.js";
+import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
+import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import multer from "multer";
 const app = express();
 import { initSocket } from "./config/socket.js";
@@ -74,6 +78,12 @@ app.get(["/", "/api"], (req, res) => {
 
 //service routes
 app.use("/uploads", express.static("uploads"));
+
+//admin routes
+app.use("/api/admin/auth", adminAuthRoutes);
+app.use("/api/admin/dashboard", adminDashboardRoutes);
+app.use("/api/admin/orders", adminOrderRoutes);
+app.use("/api/admin/users", adminUserRoutes);
 
 app.use("/api/otp", otproute);
 // auth routes

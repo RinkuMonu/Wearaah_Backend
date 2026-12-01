@@ -1248,6 +1248,280 @@ export const adminUpdateProduct = async (req, res) => {
   }
 };
 
+/* =========================
+   FEATURED PRODUCTS API
+   GET /api/product/featured?type=trending&limit=8
+========================= */
+
+export const getFeaturedProducts = async (req, res) => {
+  try {
+    const { type = "trending", limit = 8 } = req.query;
+
+    const featuredFields = {
+      trending: "isTrending",
+      bestSelling: "isBestSelling",
+      topRated: "isTopRated",
+      newArrival: "isNewArrival",
+    };
+
+    const selectedField = featuredFields[type];
+
+    if (!selectedField) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid type. Use trending, bestSelling, topRated or newArrival",
+      });
+    }
+
+    const pageLimit = Math.min(Math.max(Number(limit) || 8, 1), 30);
+
+    const products = await Product.aggregate([
+      {
+        $match: {
+          isActive: true,
+          [selectedField]: true,
+        },
+      },
+      {
+        $lookup: {
+          from: "productvariants",
+          let: { productId: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: ["$productId", "$$productId"],
+                },
+                isActive: true,
+                status: "approved",
+                stock: { $gt: 0 },
+              },
+            },
+            {
+              $project: {
+                sellingPrice: "$pricing.sellingPrice",
+                mrp: "$pricing.mrp",
+                color: 1,
+                size: 1,
+              },
+            },
+          ],
+          as: "variants",
+        },
+      },
+      {
+        $match: {
+          variants: { $ne: [] },
+        },
+      },
+      {
+        $addFields: {
+          startingPrice: {
+            $min: "$variants.sellingPrice",
+          },
+          mrp: {
+            $max: "$variants.mrp",
+          },
+          colors: {
+            $setUnion: [
+              {
+                $filter: {
+                  input: "$variants.color",
+                  as: "color",
+                  cond: {
+                    $and: [
+                      { $ne: ["$$color", null] },
+                      { $ne: ["$$color", ""] },
+                    ],
+                  },
+                },
+              },
+              [],
+            ],
+          },
+          totalVariants: {
+            $size: "$variants",
+          },
+        },
+      },
+      {
+        $project: {
+          name: 1,
+          productImage: 1,
+          description: 1,
+          categoryId: 1,
+          subCategoryId: 1,
+          gender: 1,
+          isTrending: 1,
+          isBestSelling: 1,
+          isTopRated: 1,
+          isNewArrival: 1,
+          startingPrice: 1,
+          mrp: 1,
+          colors: 1,
+          totalVariants: 1,
+        },
+      },
+      {
+        $limit: pageLimit,
+      },
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      type,
+      count: products.length,
+      products,
+    });
+
+  } catch (error) {
+    console.error("FEATURED PRODUCTS ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch featured products",
+    });
+  }
+};
+
+
+/* =========================
+   RELATED PRODUCTS API
+   GET /api/product/related/:id
+========================= */
+
+export const getRelatedProducts = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const limit = Math.min(
+      Math.max(Number(req.query.limit) || 8, 1),
+      30
+    );
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const currentProduct = await Product.findOne({
+      _id: id,
+      isActive: true,
+    }).select("categoryId subCategoryId");
+
+    if (!currentProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    const relatedProducts = await Product.aggregate([
+      {
+        $match: {
+          _id: { $ne: currentProduct._id },
+          isActive: true,
+          $or: [
+            { subCategoryId: currentProduct.subCategoryId },
+            { categoryId: currentProduct.categoryId },
+          ],
+        },
+      },
+      {
+        $lookup: {
+          from: "productvariants",
+          let: { productId: "$_id" },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $eq: ["$productId", "$$productId"],
+                },
+                isActive: true,
+                status: "approved",
+                stock: { $gt: 0 },
+              },
+            },
+            {
+              $project: {
+                sellingPrice: "$pricing.sellingPrice",
+                mrp: "$pricing.mrp",
+                color: 1,
+                size: 1,
+              },
+            },
+          ],
+          as: "variants",
+        },
+      },
+      {
+        $match: {
+          "variants.0": { $exists: true },
+        },
+      },
+      {
+        $addFields: {
+          startingPrice: {
+            $min: "$variants.sellingPrice",
+          },
+          mrp: {
+            $max: "$variants.mrp",
+          },
+          colors: {
+            $setUnion: [
+              {
+                $map: {
+                  input: "$variants",
+                  as: "variant",
+                  in: "$$variant.color",
+                },
+              },
+              [],
+            ],
+          },
+          totalVariants: {
+            $size: "$variants",
+          },
+        },
+      },
+      {
+        $project: {
+          name: 1,
+          productImage: 1,
+          description: 1,
+          categoryId: 1,
+          subCategoryId: 1,
+          gender: 1,
+          startingPrice: 1,
+          mrp: 1,
+          colors: 1,
+          totalVariants: 1,
+          variants: 1,
+        },
+      },
+      {
+        $limit: limit,
+      },
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      count: relatedProducts.length,
+      products: relatedProducts,
+    });
+
+  } catch (error) {
+    console.error("RELATED PRODUCTS ERROR:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch related products",
+    });
+  }
+};
+
 
 
 

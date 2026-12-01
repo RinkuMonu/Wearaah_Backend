@@ -173,7 +173,7 @@ const orderSchema = new mongoose.Schema(
 
     refundStatus: {
       type: String,
-      enum: ["pending", "processing", "completed",""],
+      enum: ["pending", "processing", "completed", ""],
       default: ""
     },
 
@@ -181,14 +181,14 @@ const orderSchema = new mongoose.Schema(
 
     settlementStatus: {
       type: String,
-      enum: ["locked", "settled", "refunded","order_cancelled"],
+      enum: ["locked", "settled", "refunded", "order_cancelled"],
       default: "locked",
       index: true
     },
 
     orderStatus: {
       type: String,
-      enum: ["pending","placed", "accepted_by_seller", "packed", "ready_for_pickup", "assigned_to_rider", "picked", "out_for_delivery", "delivered", "shipped", "cancelled", "returned"],
+      enum: ["pending", "placed", "accepted_by_seller", "packed", "ready_for_pickup", "assigned_to_rider", "picked", "out_for_delivery", "delivered", "shipped", "cancelled", "returned"],
       default: "pending",
       index: true
     },
@@ -220,7 +220,7 @@ const orderSchema = new mongoose.Schema(
     paymentTransactionId: String,
     refundTransactionId: Date,
     sellerSettledAt: Date,
- 
+
     riderSettledAt: Date,
   },
   { timestamps: true }
