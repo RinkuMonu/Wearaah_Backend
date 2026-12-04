@@ -30,6 +30,7 @@ import addresRouter from "./routes/address.router.js";
 import withdrawalReq from "./routes/withdrawal.routes.js";
 import adminAuthRoutes from "./routes/admin/admin.auth.routes.js";
 import adminDashboardRoutes from "./routes/admin/admin.dashboard.routes.js";
+import adminOperationsRoutes from "./routes/admin/admin.operations.routes.js";
 import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import multer from "multer";
@@ -87,6 +88,7 @@ app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/orders", adminOrderRoutes);
 app.use("/api/admin/users", adminUserRoutes);
+app.use("/api/admin", adminOperationsRoutes);
 
 app.use("/api/otp", otproute);
 // auth routes

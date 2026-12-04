@@ -513,3 +513,56 @@ export const deleteReview = async (req, res) => {
     });
   }
 };
+
+/* ================= ADMIN REVIEWS ================= */
+export const getAllReviewsAdmin = async (req, res) => {
+  try {
+    const reviews = await Review.find()
+      .populate("userId", "name email")
+      .populate("productId", "name")
+      .populate("orderId", "orderNumber")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    res.json({ success: true, reviews });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const updateReviewStatusAdmin = async (req, res) => {
+  try {
+    const { reviewId } = req.params;
+    const { status } = req.body;
+    const isActive = status === "approved";
+
+    const review = await Review.findByIdAndUpdate(
+      reviewId,
+      { isActive, moderationStatus: status },
+      { new: true }
+    )
+      .populate("userId", "name email")
+      .populate("productId", "name")
+      .populate("orderId", "orderNumber");
+
+    if (!review) {
+      return res.status(404).json({ success: false, message: "Review not found" });
+    }
+    res.json({ success: true, review });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+export const deleteReviewAdmin = async (req, res) => {
+  try {
+    const { reviewId } = req.params;
+    const review = await Review.findByIdAndDelete(reviewId);
+    if (!review) {
+      return res.status(404).json({ success: false, message: "Review not found" });
+    }
+    res.json({ success: true, message: "Review deleted permanently" });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
