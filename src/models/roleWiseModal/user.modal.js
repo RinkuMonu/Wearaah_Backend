@@ -22,6 +22,12 @@ const userSchema = new mongoose.Schema(
             sparse: true
         },
 
+        googleId: {
+            type: String,
+            unique: true,
+            sparse: true
+        },
+
         mobile: {
             type: Number,
             required: true,

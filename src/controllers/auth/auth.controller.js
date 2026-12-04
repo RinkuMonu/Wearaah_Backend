@@ -11,6 +11,116 @@ import riderModal from "../../models/roleWiseModal/rider.modal.js";
 import orderModal from "../../models/order.modal.js";
 import walletSystemModal from "../../models/walletSystem.modal.js";
 import mongoose from "mongoose";
+import { OAuth2Client } from "google-auth-library";
+
+const googleOAuthClient = new OAuth2Client();
+
+const verifyGoogleCredential = async (credential) => {
+    if (!globalThis.process.env.GOOGLE_CLIENT_ID) {
+        const error = new Error("Google sign-in is not configured on the backend.");
+        error.status = 503;
+        throw error;
+    }
+
+    if (typeof credential !== "string" || !credential.trim()) {
+        const error = new Error("A Google ID token is required.");
+        error.status = 400;
+        throw error;
+    }
+
+    let ticket;
+    try {
+        ticket = await googleOAuthClient.verifyIdToken({
+            idToken: credential,
+            audience: globalThis.process.env.GOOGLE_CLIENT_ID,
+        });
+    } catch {
+        const error = new Error("Google sign-in could not be verified. Please try again.");
+        error.status = 401;
+        throw error;
+    }
+
+    const payload = ticket.getPayload();
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+        const error = new Error("A verified Google email address is required.");
+        error.status = 401;
+        throw error;
+    }
+
+    return {
+        googleId: payload.sub,
+        email: payload.email.toLowerCase().trim(),
+        name: payload.name || "",
+        avatar: payload.picture,
+    };
+};
+
+const getGoogleUser = async ({ googleId, email }) => {
+    const linkedUser = await userModal.findOne({ googleId });
+    if (linkedUser) return linkedUser;
+
+    const matchingUsers = await userModal.find({ email }).limit(2);
+    if (matchingUsers.length > 1) {
+        const error = new Error(
+            "More than one account uses this email. Please contact support to link your account.",
+        );
+        error.status = 409;
+        throw error;
+    }
+
+    return matchingUsers[0] || null;
+};
+
+const createGoogleSession = async (user) => {
+    const sessionId = crypto.randomUUID();
+    const token = generateToken(user, sessionId);
+
+    if (redis) {
+        await redis.setex(
+            `USER_AUTH_SESSION:${user._id}`,
+            60 * 60 * 24 * 7,
+            sessionId,
+        );
+    }
+
+    user.lastLogin = new Date();
+    user.forceLogout = false;
+    await user.save();
+
+    return {
+        success: true,
+        token,
+        user: {
+            id: user._id,
+            name: user.name,
+            email: user.email,
+            mobile: user.mobile,
+            role: user.role,
+            avatar: user.avatar || null,
+        },
+    };
+};
+
+const ensureGoogleUserCanLogin = (user, googleId) => {
+    if (!user.isActive) {
+        const error = new Error("Account inactive");
+        error.status = 403;
+        throw error;
+    }
+
+    if (user.isBlocked) {
+        const error = new Error("Account blocked");
+        error.status = 403;
+        throw error;
+    }
+
+    if (user.googleId && user.googleId !== googleId) {
+        const error = new Error("This account is linked to a different Google account.");
+        error.status = 409;
+        throw error;
+    }
+};
+
 /* =========================
    JWT TOKEN GENERATOR
 ========================= */
@@ -328,8 +438,139 @@ export const login = async (req, res) => {
     }
 };
 
+export const googleLogin = async (req, res) => {
+    try {
+        const profile = await verifyGoogleCredential(req.body?.credential);
+        const user = await getGoogleUser(profile);
 
+        if (!user) {
+            return res.status(200).json({ success: true, requiresMobile: true });
+        }
 
+        ensureGoogleUserCanLogin(user, profile.googleId);
+        user.googleId = profile.googleId;
+        user.isVerified = true;
+        if (!user.name && profile.name) user.name = profile.name;
+        if (profile.avatar) user.avatar = profile.avatar;
+
+        return res.status(200).json(await createGoogleSession(user));
+    } catch (error) {
+        console.error("GOOGLE LOGIN ERROR:", error.message);
+        return res.status(error.status || (error.code === 11000 ? 409 : 500)).json({
+            success: false,
+            message:
+                error.code === 11000
+                    ? "This Google account is already linked. Please try signing in again."
+                    : error.message || "Google sign-in failed.",
+        });
+    }
+};
+
+export const registerGoogleUser = async (req, res) => {
+    try {
+        const profile = await verifyGoogleCredential(req.body?.credential);
+        const mobile = String(req.body?.mobile ?? "").trim();
+        const otp = String(req.body?.otp ?? "").trim();
+
+        if (!/^[6-9]\d{9}$/.test(mobile)) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 10-digit mobile number starting with 6-9.",
+            });
+        }
+
+        if (!/^\d{6}$/.test(otp)) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 6-digit verification code.",
+            });
+        }
+
+        const otpRecord = await otpModal.findOne({ mobile, otp });
+        if (!otpRecord || otpRecord.expiresAt < new Date()) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid or expired verification code.",
+            });
+        }
+
+        const existingUser = await getGoogleUser(profile);
+        if (existingUser) {
+            ensureGoogleUserCanLogin(existingUser, profile.googleId);
+            existingUser.googleId = profile.googleId;
+            existingUser.isVerified = true;
+            if (!existingUser.name && profile.name) existingUser.name = profile.name;
+            if (profile.avatar) existingUser.avatar = profile.avatar;
+            await otpModal.deleteOne({ mobile });
+            return res.status(200).json(await createGoogleSession(existingUser));
+        }
+
+        const mobileOwner = await userModal.findOne({ mobile: Number(mobile) });
+        if (mobileOwner) {
+            return res.status(409).json({
+                success: false,
+                message: "This mobile number is already linked to another account. Sign in with that account instead.",
+            });
+        }
+
+        const user = await userModal.create({
+            googleId: profile.googleId,
+            email: profile.email,
+            name: profile.name,
+            avatar: profile.avatar,
+            mobile: Number(mobile),
+            role: "customer",
+            isVerified: true,
+        });
+
+        await walletSystemModal.updateOne(
+            { ownerId: user._id, ownerType: user.role },
+            {
+                $setOnInsert: {
+                    ownerId: user._id,
+                    ownerType: user.role,
+                    availableBalance: 0,
+                    superCoinBalance: 0,
+                    lockedBalance: 0,
+                    currency: "INR",
+                    status: "active",
+                },
+            },
+            { upsert: true },
+        );
+        await otpModal.deleteOne({ mobile });
+
+        return res.status(201).json(await createGoogleSession(user));
+    } catch (error) {
+        console.error("GOOGLE REGISTRATION ERROR:", error.message);
+        if (error.code === 11000) {
+            try {
+                const profile = await verifyGoogleCredential(req.body?.credential);
+                const user = await userModal.findOne({ googleId: profile.googleId });
+                if (user) {
+                    ensureGoogleUserCanLogin(user, profile.googleId);
+                    return res.status(200).json(await createGoogleSession(user));
+                }
+            } catch (recoveryError) {
+                console.error("GOOGLE REGISTRATION RECOVERY ERROR:", recoveryError.message);
+                return res.status(recoveryError.status || 409).json({
+                    success: false,
+                    message: recoveryError.message || "Google account could not be linked.",
+                });
+            }
+
+            return res.status(409).json({
+                success: false,
+                message: "This email or mobile number is already linked to another account.",
+            });
+        }
+
+        return res.status(error.status || 500).json({
+            success: false,
+            message: error.message || "Google registration failed.",
+        });
+    }
+};
 
 
 export const logout = async (req, res) => {
