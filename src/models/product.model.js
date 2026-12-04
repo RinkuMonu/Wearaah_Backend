@@ -49,6 +49,11 @@ const productSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "ProductVariant",
     },
+    lowStockThreshold: {
+      type: Number,
+      default: 10,
+      min: 0,
+    },
     countryOfOrigin: {
       type: String,
       default: "india",

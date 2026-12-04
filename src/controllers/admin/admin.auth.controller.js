@@ -1,4 +1,5 @@
 
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import userModal from "../../models/roleWiseModal/user.modal.js";
 
@@ -25,7 +26,7 @@ export const adminLogin = async (req, res) => {
             })
             .select("+password");
 
-        if (!admin) {
+        if (!admin || !admin.password) {
             return res.status(401).json({
                 success: false,
                 message: "Invalid email or password",

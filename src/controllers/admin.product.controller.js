@@ -1,4 +1,4 @@
-﻿import Product from "../models/product.model.js";
+import Product from "../models/product.model.js";
 import ProductVariant from "../models/productVariant.model.js";
 import Category from "../models/category.model.js";
 import SubCategory from "../models/subcategory.modal.js";
@@ -46,6 +46,19 @@ export const createProduct = async (req, res) => {
       description,
       specifications = {},
       keywords = [],
+      price,
+      sellingPrice,
+      mrp,
+      compareAtPrice,
+      discountPrice,
+      costPrice,
+      costPerItem,
+      stock,
+      quantity,
+      lowStockThreshold,
+      sku,
+      size,
+      color,
     } = req.body;
 
     /* =====================
@@ -178,6 +191,7 @@ export const createProduct = async (req, res) => {
        CREATE PRODUCT
     ====================== */
     const slug = await generateProductSlug(req.body.name);
+    const parsedLowStock = Math.max(0, Number(lowStockThreshold ?? 10) || 10);
     const product = await Product.create({
       sellerId: req.user.id,
       wearTypeId,
@@ -190,17 +204,53 @@ export const createProduct = async (req, res) => {
       gender,
       description,
       status: validStatus,
+      lowStockThreshold: parsedLowStock,
       specifications: parsedSpecifications,
       productImage,
-      status: "approved",
       keywords: parsedKeywords,
     });
 
+    const resolvedSellingPrice = Number(sellingPrice ?? price ?? 0);
+    const resolvedMrp = Number(mrp ?? compareAtPrice ?? discountPrice ?? resolvedSellingPrice);
+    const resolvedCostPrice = Number(costPrice ?? costPerItem ?? 0);
+    const resolvedStock = Math.max(0, Number(stock ?? quantity ?? 0) || 0);
+
+    let defaultVariant = null;
+    if (resolvedSellingPrice > 0) {
+      const resolvedSku =
+        (sku && String(sku).trim()) ||
+        `WR-${String(hsnCode).trim()}-${Date.now().toString().slice(-5)}`;
+
+      defaultVariant = await ProductVariant.create({
+        productId: product._id,
+        sellerId: req.user.id,
+        variantTitle: `${name.trim()} - ${color || "Default"} / ${size || "Free"}`,
+        variantDiscription: description,
+        size: size || "Free",
+        color: color || "Default",
+        pricing: {
+          costPrice: resolvedCostPrice,
+          mrp: Math.max(1, resolvedMrp || resolvedSellingPrice),
+          sellingPrice: Math.max(1, resolvedSellingPrice),
+        },
+        stock: resolvedStock,
+        sku: resolvedSku,
+        variantImages: productImage,
+        status: "approved",
+        isActive: true,
+      });
+
+      product.defaultVariantId = defaultVariant._id;
+      await product.save();
+    }
 
     return res.status(201).json({
       success: true,
-      message: "Product created successfully now add variants to make it live",
+      message: defaultVariant
+        ? "Product created successfully with initial pricing and stock"
+        : "Product created successfully now add variants to make it live",
       product,
+      variant: defaultVariant,
     });
   } catch (error) {
     console.error("CREATE PRODUCT ERROR:", error);
@@ -311,6 +361,8 @@ export const getProducts = async (req, res) => {
                 sellingPrice: "$pricing.sellingPrice",
                 color: "$attributes.color",
                 mrp: "$pricing.mrp",
+                stock: 1,
+                sku: 1,
               },
             },
           ],
@@ -381,6 +433,7 @@ export const getProducts = async (req, res) => {
           mrp: { $max: "$variants.mrp" },
           colors: { $setUnion: [[], "$variants.color"] },
           totalVariants: { $size: "$variants" },
+          totalStock: { $sum: "$variants.stock" },
           hasVariants: { $gt: [{ $size: "$variants" }, 0] },
         },
       },
@@ -390,11 +443,15 @@ export const getProducts = async (req, res) => {
       {
         $project: {
           name: 1,
+          slug: 1,
           productImage: 1,
+          categoryId: 1,
           subCategoryId: 1,
           description: 1,
           hsnCode: 1,
           gender: 1,
+          status: 1,
+          isActive: 1,
           isdeliveryFree: 1,
           category: "$category.name",
           taxPercent: "$category.taxPercent",
@@ -413,6 +470,9 @@ export const getProducts = async (req, res) => {
           startingPrice: 1,
           colors: 1,
           totalVariants: 1,
+          totalStock: 1,
+          lowStockThreshold: 1,
+          sku: { $ifNull: [{ $arrayElemAt: ["$variants.sku", 0] }, "$hsnCode"] },
           hasVariants: 1,
         },
       },

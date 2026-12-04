@@ -1,4 +1,4 @@
-﻿import express from "express";
+import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 dotenv.config({ path: "../.env" });
@@ -36,12 +36,14 @@ import multer from "multer";
 const app = express();
 import { initSocket } from "./config/socket.js";
 import { setupBullBoard } from "./QueueMonitoring/MonitoringQu.js";
+import { setupSwagger } from "./config/swagger.js";
 import testRouter from "./routes/TestRoute/test.route.js";
 import mensJeansRoutes from "./routes/mensJeans.routes.js";
 const server = http.createServer(app);
 // dotenv.config();
 connectDB();
 setupBullBoard(app);
+setupSwagger(app);
 
 app.use(
     cors({
@@ -71,7 +73,8 @@ app.get(["/", "/api"], (req, res) => {
             subcategories: "/api/subcategory",
             banners: "/api/banner",
             brands: "/api/brand/web",
-            faqs: "/api/faq"
+            faqs: "/api/faq",
+            docs: "/api-docs"
         }
     });
 });
@@ -142,5 +145,6 @@ const PORT = process.env.PORT || 5001;
 server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 });
+
 
 

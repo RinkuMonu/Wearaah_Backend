@@ -142,7 +142,8 @@ export const registerViaOtp = async (req, res) => {
 
 export const verifyOtp = async (req, res) => {
     try {
-        const { mobile, otp } = req.body;
+        const mobile = String(req.body?.mobile ?? "").trim();
+        const otp = String(req.body?.otp ?? "").trim();
 
         if (!mobile || !otp) {
             return res.status(400).json({
@@ -155,7 +156,7 @@ export const verifyOtp = async (req, res) => {
 
         if (
             !otpRecord ||
-            otpRecord.otp !== otp ||
+            String(otpRecord.otp) !== otp ||
             otpRecord.expiresAt < new Date()
         ) {
             return res.status(401).json({
@@ -164,12 +165,12 @@ export const verifyOtp = async (req, res) => {
             });
         }
 
-        let user = await userModel.findOne({ mobile });
+        let user = await userModal.findOne({ mobile });
         let isNewUser = false;
 
         // 🔥 NEW USER CASE
         if (!user) {
-            user = await userModel.create({
+            user = await userModal.create({
                 mobile,
                 isProfileComplete: false
             });
