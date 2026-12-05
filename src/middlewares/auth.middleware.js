@@ -1,37 +1,39 @@
+
 import jwt from "jsonwebtoken";
 import redis from "./redis.js";
 import userModal from "../models/roleWiseModal/user.modal.js";
 
+// Authentication Middleware
 export const protect = async (req, res, next) => {
   try {
-    // 1️⃣ Authorization header check
-    if (!req.headers.authorization || !req.headers.authorization.startsWith("Bearer")) {
+    const authHeader = req.headers.authorization;
+
+    if (!authHeader || !authHeader.startsWith("Bearer ")) {
       return res.status(401).json({
         success: false,
-        message: "Authorization token missing"
+        message: "Authorization token missing",
       });
     }
 
-    // 2️⃣ Token extract
-    const token = req.headers.authorization.split(" ")[1];
+    const token = authHeader.split(" ")[1];
 
     if (!token) {
       return res.status(401).json({
         success: false,
-        message: "Token not provided"
+        message: "Token not provided",
       });
     }
 
-    // 3️⃣ Token verify
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // 4️⃣ User fetch from DB (fresh & safe)
-    const user = await userModal.findById(decoded.id).select("_id name email role forceLogout");
-    // console.log(user)
+    const user = await userModal
+      .findById(decoded.id)
+      .select("_id name email role forceLogout");
+
     if (!user) {
       return res.status(401).json({
         success: false,
-        message: "User not found or token invalid"
+        message: "User not found or token invalid",
       });
     }
 
@@ -39,27 +41,15 @@ export const protect = async (req, res, next) => {
       return res.status(401).json({
         success: false,
         code: "FORCE_LOGOUT",
-        message: "session expired login again"
+        message: "Session expired. Please login again",
       });
     }
-    let redisSession = null
-    // if (redis) {
-    //   redisSession = await redis.get(`USER_AUTH_SESSION:${user._id}`);
-    //   if (!redisSession || redisSession !== decoded.sessionId) {
-    //     return res.status(401).json({
-    //       success: false,
-    //       code: "FORCE_LOGOUT",
-    //       message: "You are logged in another device"
-    //     });
-    //   }
-    // }
 
-    // 5️⃣ Attach to request
     req.user = {
       id: user._id,
       name: user.name,
       email: user.email,
-      role: user.role
+      role: user.role,
     };
 
     next();
@@ -67,21 +57,48 @@ export const protect = async (req, res, next) => {
     if (error.name === "TokenExpiredError") {
       return res.status(401).json({
         success: false,
-        message: "Token expired"
+        message: "Token expired",
       });
     }
 
     if (error.name === "JsonWebTokenError") {
       return res.status(401).json({
         success: false,
-        message: "Invalid token"
+        message: "Invalid token",
       });
     }
 
-    console.log(error.message)
+    console.log(error.message);
+
     return res.status(500).json({
       success: false,
-      message: "Authentication failed"
+      message: "Authentication failed",
+    });
+  }
+};
+
+// Super Admin Authorization Middleware
+export const isSuperAdmin = (req, res, next) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({
+        success: false,
+        message: "Authentication required",
+      });
+    }
+
+    if (req.user.role !== "superadmin") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Super Admin permission required",
+      });
+    }
+
+    next();
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Authorization failed",
     });
   }
 };
