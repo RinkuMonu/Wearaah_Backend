@@ -96,9 +96,11 @@ export const isSuperAdmin = (req, res, next) => {
 
     next();
   } catch (error) {
+    console.log("AUTH ERROR:", error);
+
     return res.status(500).json({
       success: false,
-      message: "Authorization failed",
+      message: error.message
     });
   }
 };

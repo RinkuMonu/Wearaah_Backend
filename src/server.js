@@ -56,7 +56,7 @@ app.use(
 );
 initSocket(server);
 
-// app.use(cors("*"));
+// app.use(cors("*")); 
 app.use(express.json());
 // test routes elastic search and redis and welcome message
 app.use("/api/test", testRouter);
