@@ -1,6 +1,52 @@
 import { deleteLocalFile } from "../config/multer.js";
 import Category from "../models/category.model.js";
 
+export const quickCreateCategory = async (req, res) => {
+    try {
+        const name = String(req.body.name || "").trim();
+        const description = String(req.body.description || name).trim();
+        if (name.length < 2) {
+            return res.status(400).json({
+                success: false,
+                message: "Category name must be at least 2 characters"
+            });
+        }
+
+        const exists = await Category.findOne({ name: new RegExp(`^${name}$`, "i") }).lean();
+        if (exists) {
+            return res.status(409).json({
+                success: false,
+                message: "Category already exists"
+            });
+        }
+
+        const lastCat = await Category.findOne().sort({ displayOrder: -1 }).select("displayOrder").lean();
+        const nextOrder = (Number(lastCat?.displayOrder) || 0) + 1;
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+        const category = await Category.create({
+            name,
+            slug,
+            description,
+            displayOrder: nextOrder,
+            smallimage: "/uploads/category-placeholder.png",
+            isActive: req.body.status !== "hidden",
+            showOnHome: true,
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: "Category created successfully",
+            category
+        });
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Failed to create category"
+        });
+    }
+};
+
 /* =========================
    CREATE CATEGORY
    POST /api/admin/categories

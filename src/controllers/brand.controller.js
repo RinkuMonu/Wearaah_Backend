@@ -1,5 +1,39 @@
 import Brand from "../models/brand.modal.js";
 
+export const quickCreateBrand = async (req, res) => {
+  try {
+    const name = String(req.body.name || "").trim();
+    if (name.length < 2) {
+      return res.status(400).json({ success: false, message: "Brand name must be at least 2 characters" });
+    }
+
+    const existing = await Brand.findOne({ name: new RegExp(`^${name}$`, "i") });
+    if (existing) {
+      return res.status(409).json({ success: false, message: "Brand already exists" });
+    }
+
+    const brand = await Brand.create({
+      name,
+      tagline: String(req.body.tagline || "").trim() || undefined,
+      description: String(req.body.description || "").trim() || undefined,
+      brandType: req.body.brandType === "reseller" ? "reseller" : "own",
+      logo: req.file ? `/uploads/${req.file.filename}` : "/uploads/brand-placeholder.png",
+      sellerId: req.user.id,
+      createdBy: req.user.id,
+      status: "active",
+      isActive: true,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Brand created successfully",
+      brand,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message || "Failed to create brand" });
+  }
+};
+
 /* =========================
    CREATE BRAND
 ========================= */

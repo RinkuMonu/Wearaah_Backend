@@ -12,6 +12,7 @@ const storage = multer.diskStorage({
 const fileFilter = (req, file, cb) => {
   const allowed = [
     "image/jpeg",
+    "image/jpg",
     "image/png",
     "image/webp",
     "application/pdf"
@@ -20,7 +21,7 @@ const fileFilter = (req, file, cb) => {
   if (allowed.includes(file.mimetype)) {
     cb(null, true);
   } else {
-    cb(new Error("Only images & PDFs allowed"), false);
+    cb(new Error("Only JPG, JPEG, PNG, WEBP images & PDFs allowed"), false);
   }
 };
 
