@@ -518,6 +518,7 @@ export const getProducts = async (req, res) => {
 
 export const getProductsForWeb = async (req, res) => {
   try {
+    console.log("🔥 getProducts called");
     const {
       search,
       category,
@@ -886,14 +887,21 @@ export const getQcProducts = async (req, res) => {
   }
 };
 
+
+
+
 /* =========================
    GET PRODUCT BY ID
    GET /api/product/:id
 ========================= */
+
 export const getProductById = async (req, res) => {
   try {
     const identifier = String(req.params.id || "").trim();
 
+    console.log("GET PRODUCT BY ID CALLED:", identifier);
+
+    // 1. ID validation
     if (!identifier) {
       return res.status(400).json({
         success: false,
@@ -901,30 +909,31 @@ export const getProductById = async (req, res) => {
       });
     }
 
-    let product;
-    if (mongoose.isValidObjectId(identifier)) {
-      product = await Product.findOne({ _id: identifier, isActive: true })
-        .populate("brandId", "name slug logo")
-        .populate("categoryId", "name slug")
-        .populate("subCategoryId", "name slug")
-        .lean();
-    } else {
-      product = await Product.findOne({ slug: identifier, isActive: true })
-        .populate("brandId", "name slug logo")
-        .populate("categoryId", "name slug")
-        .populate("subCategoryId", "name slug")
-        .lean();
-    }
-
-    if (!product) {
-      return res.status(mongoose.isValidObjectId(identifier) ? 404 : 400).json({
+    if (!mongoose.isValidObjectId(identifier)) {
+      return res.status(400).json({
         success: false,
-        message: mongoose.isValidObjectId(identifier)
-          ? "Product not found"
-          : "Invalid product ID",
+        message: "Invalid product ID",
       });
     }
 
+    // 2. Fetch ONLY the requested product
+    const product = await Product.findOne({
+      _id: new mongoose.Types.ObjectId(identifier),
+      isActive: true,
+    })
+      .populate("brandId", "name slug logo")
+      .populate("categoryId", "name slug")
+      .populate("subCategoryId", "name slug")
+      .lean();
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found",
+      });
+    }
+
+    // 3. Fetch variants of ONLY this product
     const variants = await ProductVariant.find({
       productId: product._id,
       isActive: true,
@@ -935,14 +944,27 @@ export const getProductById = async (req, res) => {
       .sort({ "pricing.sellingPrice": 1, size: 1 })
       .lean();
 
+    // 4. Available sizes
     const fallbackSizes = ["30", "32", "34", "36", "38"];
-    const availableSizes = [...new Set(variants.map((v) => String(v.size)).filter(Boolean))];
-    const availableSizeList = availableSizes.length ? availableSizes : fallbackSizes;
 
+    const availableSizes = [
+      ...new Set(
+        variants.map((v) => String(v.size || "")).filter(Boolean)
+      ),
+    ];
+
+    const availableSizeList = availableSizes.length
+      ? availableSizes
+      : fallbackSizes;
+
+    // 5. Available colors
     const colorMap = new Map();
+
     for (const v of variants) {
       const color = String(v.color || "").trim().toLowerCase();
+
       if (!color) continue;
+
       if (!colorMap.has(color)) {
         colorMap.set(color, {
           name: color,
@@ -950,28 +972,65 @@ export const getProductById = async (req, res) => {
           images: [],
         });
       }
+
       const entry = colorMap.get(color);
-      const imgs = Array.isArray(v.variantImages) ? v.variantImages.filter(Boolean) : [];
+
+      const imgs = Array.isArray(v.variantImages)
+        ? v.variantImages.filter(Boolean)
+        : [];
+
       for (const img of imgs) {
-        if (!entry.images.includes(img)) entry.images.push(img);
+        if (!entry.images.includes(img)) {
+          entry.images.push(img);
+        }
       }
     }
 
     const availableColors = Array.from(colorMap.values()).map((c) => ({
       ...c,
-      images: c.images.length ? c.images : (product.productImage || []),
+      images: c.images.length
+        ? c.images
+        : (product.productImage || []),
     }));
 
-    const allVariantImages = variants.flatMap((v) => (Array.isArray(v.variantImages) ? v.variantImages : [])).filter(Boolean);
-    const productImages = Array.isArray(product.productImage) ? product.productImage.filter(Boolean) : [];
-    const galleryImages = [...new Set([...productImages, ...allVariantImages])];
+    // 6. Product images + variant images
+    const allVariantImages = variants
+      .flatMap((v) =>
+        Array.isArray(v.variantImages) ? v.variantImages : []
+      )
+      .filter(Boolean);
 
-    const sellingPrices = variants.map((v) => Number(v?.pricing?.sellingPrice)).filter((n) => Number.isFinite(n) && n > 0);
-    const mrps = variants.map((v) => Number(v?.pricing?.mrp)).filter((n) => Number.isFinite(n) && n > 0);
-    const sellingPrice = sellingPrices.length ? Math.min(...sellingPrices) : 0;
-    const mrp = mrps.length ? Math.max(...mrps) : sellingPrice;
-    const discountPercentage = mrp > 0 && mrp > sellingPrice ? Math.round(((mrp - sellingPrice) / mrp) * 100) : 0;
+    const productImages = Array.isArray(product.productImage)
+      ? product.productImage.filter(Boolean)
+      : [];
 
+    const galleryImages = [
+      ...new Set([...productImages, ...allVariantImages]),
+    ];
+
+    // 7. Price calculation
+    const sellingPrices = variants
+      .map((v) => Number(v?.pricing?.sellingPrice))
+      .filter((n) => Number.isFinite(n) && n > 0);
+
+    const mrps = variants
+      .map((v) => Number(v?.pricing?.mrp))
+      .filter((n) => Number.isFinite(n) && n > 0);
+
+    const sellingPrice = sellingPrices.length
+      ? Math.min(...sellingPrices)
+      : 0;
+
+    const mrp = mrps.length
+      ? Math.max(...mrps)
+      : sellingPrice;
+
+    const discountPercentage =
+      mrp > sellingPrice && mrp > 0
+        ? Math.round(((mrp - sellingPrice) / mrp) * 100)
+        : 0;
+
+    // 8. Size guide
     const sizeGuide = {
       title: "Size Guide",
       unit: "inches",
@@ -986,47 +1045,81 @@ export const getProductById = async (req, res) => {
       ].filter((r) => availableSizeList.includes(r.size)),
     };
 
-    const spec = product.specifications && typeof product.specifications === "object" ? product.specifications : {};
+    // 9. Product specifications
+    const spec =
+      product.specifications &&
+        typeof product.specifications === "object"
+        ? product.specifications
+        : {};
+
     const getSpec = (...keys) => {
       for (const k of keys) {
-        if (spec[k] !== undefined && spec[k] !== null && String(spec[k]).trim() !== "") return String(spec[k]).trim();
+        if (
+          spec[k] !== undefined &&
+          spec[k] !== null &&
+          String(spec[k]).trim() !== ""
+        ) {
+          return String(spec[k]).trim();
+        }
+
         const lower = k.toLowerCase();
+
         for (const [sk, sv] of Object.entries(spec)) {
-          if (String(sk).toLowerCase() === lower && sv !== undefined && sv !== null && String(sv).trim() !== "") return String(sv).trim();
+          if (
+            String(sk).toLowerCase() === lower &&
+            sv !== undefined &&
+            sv !== null &&
+            String(sv).trim() !== ""
+          ) {
+            return String(sv).trim();
+          }
         }
       }
+
       return "";
     };
 
     const productInformation = {
       description: product.description || "",
       trend: product.trend || getSpec("Trend"),
-      collectionName: product.collectionName || getSpec("Collection Name", "Collection"),
+      collectionName:
+        product.collectionName ||
+        getSpec("Collection Name", "Collection"),
       print: product.print || getSpec("Print"),
       fit: product.fit || getSpec("Fit"),
       fabric: product.fabric || getSpec("Fabric", "Material"),
       occasion: product.occasion || getSpec("Occasion"),
       pattern: product.pattern || getSpec("Pattern"),
-      packageWeight: product.packageWeight || getSpec("Package Weight", "Weight"),
-      careInstruction: product.careInstruction || getSpec("Care Instruction", "Care Instructions", "Care"),
-      moreInfo: product.moreInfo || getSpec("More Info", "More Information"),
+      packageWeight:
+        product.packageWeight || getSpec("Package Weight", "Weight"),
+      careInstruction:
+        product.careInstruction ||
+        getSpec("Care Instruction", "Care Instructions", "Care"),
+      moreInfo:
+        product.moreInfo ||
+        getSpec("More Info", "More Information"),
     };
 
+    // 10. Final response - ONE PRODUCT ONLY
     return res.status(200).json({
       success: true,
       message: "Product details fetched successfully",
+
       product: {
         ...product,
         brand: product.brandId,
         category: product.categoryId,
         subCategory: product.subCategoryId,
       },
+
       variants,
+
       productDetails: {
         _id: product._id,
         name: product.name,
         slug: product.slug,
         description: product.description,
+
         trend: productInformation.trend,
         collectionName: productInformation.collectionName,
         print: productInformation.print,
@@ -1037,42 +1130,61 @@ export const getProductById = async (req, res) => {
         packageWeight: productInformation.packageWeight,
         careInstruction: productInformation.careInstruction,
         moreInfo: productInformation.moreInfo,
+
         productInformation,
+
         productImages: galleryImages,
         images: galleryImages,
         mainImage: galleryImages[0] || null,
         thumbnail: galleryImages[0] || null,
         galleryImages,
+
         brand: product.brandId,
         category: product.categoryId,
         subCategory: product.subCategoryId,
+
         sellingPrice,
         mrp,
         discountPercentage,
+
         availableColors,
         availableSizes: availableSizeList,
         sizeGuide,
+
         quantity: {
           min: 1,
-          max: Math.max(1, Math.max(...variants.map((v) => Number(v.stock) || 0), 1)),
+          max: Math.max(
+            1,
+            ...variants.map((v) => Number(v.stock) || 0)
+          ),
           default: 1,
         },
+
         addToCart: {
           endpoint: "/api/cart/add",
           method: "POST",
-          requiredFields: ["productId", "variantId", "quantity"],
+          requiredFields: [
+            "productId",
+            "variantId",
+            "quantity",
+          ],
         },
+
         variants,
       },
     });
+
   } catch (error) {
     console.error("GET PRODUCT BY ID ERROR:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to fetch product details",
+      error: error.message,
     });
   }
 };
+
 
 /* =========================
    UPDATE PRODUCT
@@ -1119,13 +1231,13 @@ export const updateProduct = async (req, res) => {
     });
 
     if (req.body.keywords !== undefined) {
-  if (typeof req.body.keywords === "string") {
-    updates.keywords = req.body.keywords
-      .split(",")
-      .map((k) => k.trim())
-      .filter((k) => k.length > 0);
-  }
-}
+      if (typeof req.body.keywords === "string") {
+        updates.keywords = req.body.keywords
+          .split(",")
+          .map((k) => k.trim())
+          .filter((k) => k.length > 0);
+      }
+    }
 
     /* ------------ IMAGE ------------ */
 

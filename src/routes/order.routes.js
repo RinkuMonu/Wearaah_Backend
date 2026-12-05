@@ -19,7 +19,7 @@ const router = express.Router();
 
 // User
 router.post("/", protect, createOrder);
-router.post("/paymentCallback",paymentCallback);
+router.post("/paymentCallback", paymentCallback);
 router.post("/cancelorder/:id", protect, cancelOrder);
 router.get("/my", protect, getOrders); // for web app customer
 router.get("/myAll", protect, isBothRole, getAllOrders); // admin and seller

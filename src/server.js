@@ -101,7 +101,12 @@ app.use("/api/seller", sellerkycRoute);
 app.use("/api/rider", riderkycRoute);
 //product routes
 app.use("/api/brand", brandRoute);
-app.use("/api/product", adminRoutes);
+
+app.use("/api/product", (req, res, next) => {
+    console.log("ADMIN PRODUCT ROUTE HIT:", req.method, req.originalUrl);
+    next();
+}, adminRoutes);
+
 app.use("/api/category", categoryRoute);
 app.use("/api/subcategory", subcategoryRoute);
 app.use("/api/variant", addvarintRoute);
