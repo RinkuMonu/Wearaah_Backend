@@ -56,7 +56,7 @@ app.use(
 );
 initSocket(server);
 
-// app.use(cors("*"));
+// app.use(cors("*")); 
 app.use(express.json());
 // test routes elastic search and redis and welcome message
 app.use("/api/test", testRouter);
@@ -101,7 +101,12 @@ app.use("/api/seller", sellerkycRoute);
 app.use("/api/rider", riderkycRoute);
 //product routes
 app.use("/api/brand", brandRoute);
-app.use("/api/product", adminRoutes);
+
+app.use("/api/product", (req, res, next) => {
+    console.log("ADMIN PRODUCT ROUTE HIT:", req.method, req.originalUrl);
+    next();
+}, adminRoutes);
+
 app.use("/api/category", categoryRoute);
 app.use("/api/subcategory", subcategoryRoute);
 app.use("/api/variant", addvarintRoute);
@@ -111,6 +116,9 @@ app.use("/api/withdrawalreq", withdrawalReq)
 app.use("/api/order", orderRoutes);
 app.use("/api/trancation", walletTrancation);
 app.use("/api/contact", contactRoutes);
+
+console.log("BANNER ROUTES LOADED");
+
 app.use("/api/banner", bannerRoutes);
 app.use("/api/faq", faqRoutes);
 app.use("/api/newsletter", newsletterRoutes);
@@ -121,7 +129,7 @@ app.use("/api/coupon", couponRoutes);
 app.use("/api/address", addresRouter);
 // Lead route
 app.use("/api/leads", leadrouter)
- 
+
 app.use((err, req, res, next) => {
     if (err instanceof multer.MulterError) {
         // console.error("Multer Error:", err);
