@@ -5,6 +5,7 @@ import SubCategory from "../models/subcategory.modal.js";
 import brandModal from "../models/brand.modal.js";
 import slugify from "slugify";
 import mongoose from "mongoose";
+import sellerModal from "../models/roleWiseModal/seller.modal.js";
 
 const generateProductSlug = async (name, productId = null) => {
   const baseSlug = slugify(name, {
@@ -28,6 +29,23 @@ const generateProductSlug = async (name, productId = null) => {
   }
 
   return slug;
+};
+
+const extractProductId = (source = {}) =>
+  String(source?.id || source?._id || source?.productId || "").trim();
+
+const applyProductIdFilter = (query, productMatch, res) => {
+  const requestedId = extractProductId(query);
+  if (!requestedId) return true;
+  if (!mongoose.isValidObjectId(requestedId)) {
+    res.status(400).json({
+      success: false,
+      message: "Invalid product ID",
+    });
+    return false;
+  }
+  productMatch._id = new mongoose.Types.ObjectId(requestedId);
+  return true;
 };
 /* =========================
    CREATE PRODUCT
@@ -294,6 +312,8 @@ export const getProducts = async (req, res) => {
     /* ---------------- PRODUCT MATCH ---------------- */
 
     const productMatch = {};
+    if (!applyProductIdFilter(req.query, productMatch, res)) return;
+
     if (role === "seller") {
       productMatch.sellerId = new mongoose.Types.ObjectId(id);
     }
@@ -538,6 +558,9 @@ export const getProductsForWeb = async (req, res) => {
       isNewArrival,
     } = req.query;
     const skipKeys = [
+      "id",
+      "_id",
+      "productId",
       "search",
       "category",
       "subCategory",
@@ -570,6 +593,7 @@ export const getProductsForWeb = async (req, res) => {
     };
 
     const productMatch = { isActive: true };
+    if (!applyProductIdFilter(req.query, productMatch, res)) return;
     Object.entries(req.query).forEach(([key, value]) => {
       if (skipKeys.includes(key)) return;
       if (!value) return;
@@ -897,7 +921,8 @@ export const getQcProducts = async (req, res) => {
 
 export const getProductById = async (req, res) => {
   try {
-    const identifier = String(req.params.id || "").trim();
+    const identifier =
+      extractProductId(req.params) || extractProductId(req.query);
 
     console.log("GET PRODUCT BY ID CALLED:", identifier);
 
