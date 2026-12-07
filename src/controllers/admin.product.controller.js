@@ -29,6 +29,101 @@ const generateProductSlug = async (name, productId = null) => {
 
   return slug;
 };
+const HEX_COLOR_REGEX = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
+
+function resolveColorVariantsPayload(rawColorVariants, files = [], requireImagePerColor = false) {
+  let parsed = rawColorVariants;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      throw new Error("Invalid JSON format in colorVariants");
+    }
+  }
+
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return null;
+  }
+
+  const fileMap = new Map();
+  for (const f of files) {
+    fileMap.set(f.fieldname, `/uploads/${f.filename}`);
+  }
+
+  const seenNames = new Set();
+  const seenHex = new Set();
+  const resolved = [];
+
+  for (let i = 0; i < parsed.length; i++) {
+    const cv = parsed[i] || {};
+    const colorName = String(cv.colorName || "").trim();
+    const colorCode = String(cv.colorCode || "").trim().toUpperCase();
+
+    if (!colorName) {
+      throw new Error(`Color variant #${i + 1} requires a valid color name`);
+    }
+    if (!HEX_COLOR_REGEX.test(colorCode)) {
+      throw new Error(`Color "${colorName}" has an invalid HEX code: ${colorCode}`);
+    }
+
+    const nameKey = colorName.toLowerCase();
+    if (seenNames.has(nameKey)) {
+      throw new Error(`Duplicate color variant name: "${colorName}"`);
+    }
+    if (seenHex.has(colorCode)) {
+      throw new Error(`Duplicate color HEX code: ${colorCode}`);
+    }
+    seenNames.add(nameKey);
+    seenHex.add(colorCode);
+
+    const rawImages = Array.isArray(cv.images) ? cv.images : [];
+    if (rawImages.length > 5) {
+      throw new Error(`Color "${colorName}" cannot have more than 5 images`);
+    }
+
+    const resolvedImages = [];
+    for (let j = 0; j < rawImages.length; j++) {
+      const img = rawImages[j] || {};
+      let url = typeof img.url === "string" ? img.url.trim() : "";
+      if (img.uploadKey && fileMap.has(img.uploadKey)) {
+        url = fileMap.get(img.uploadKey);
+      }
+      if (!url) continue;
+      resolvedImages.push({
+        url,
+        isPrimary: resolvedImages.length === 0,
+        position: resolvedImages.length + 1,
+      });
+    }
+
+    if (requireImagePerColor && resolvedImages.length === 0) {
+      throw new Error(`Color "${colorName}" must have at least one image before publishing`);
+    }
+
+    resolved.push({
+      colorName,
+      colorCode,
+      isDefault: Boolean(cv.isDefault),
+      images: resolvedImages,
+    });
+  }
+
+  if (!resolved.some((c) => c.isDefault)) {
+    resolved[0].isDefault = true;
+  } else {
+    let foundDefault = false;
+    for (const c of resolved) {
+      if (c.isDefault && !foundDefault) {
+        foundDefault = true;
+      } else {
+        c.isDefault = false;
+      }
+    }
+  }
+
+  return resolved;
+}
+
 /* =========================
    CREATE PRODUCT
 ========================= */
@@ -37,6 +132,7 @@ export const createProduct = async (req, res) => {
   try {
     const {
       brandId,
+      categoryId,
       subCategoryId,
       wearTypeId,
       name,
@@ -58,63 +154,102 @@ export const createProduct = async (req, res) => {
       lowStockThreshold,
       sku,
       size,
+      sizes: rawSizes,
       color,
+      collectionName,
+      isNewArrival,
+      isTopRated,
+      isTrending,
+      isBestSelling,
+      colorVariants: rawColorVariants,
     } = req.body;
 
     /* =====================
        BASIC VALIDATION
     ====================== */
-    if (
-      !brandId ||
-      !subCategoryId ||
-      !name ||
-      !description ||
-      !hsnCode ||
-      !gender
-    ) {
+    if (!name || !description) {
       return res.status(400).json({
         success: false,
-        message:
-          "brandId, subCategoryId, name, hsnCode, gender description are required",
+        message: "name and description are required",
       });
     }
-    const validStatus = status || "pending";
-    if (!["draft", "pending"].includes(validStatus)) {
+    let validStatus = status || "pending";
+    if (String(req.user?.role || "").toLowerCase() === "superadmin" && (validStatus === "active" || validStatus === "approved")) {
+      validStatus = "approved";
+    } else if (!["draft", "pending", "approved"].includes(validStatus)) {
       return res.status(400).json({
         success: false,
-        message: "Use only 'pending' or 'draft' status for product creation",
+        message: "Use only 'pending', 'approved', or 'draft' status for product creation",
       });
     }
 
-    if (!req.files || req.files.length === 0) {
+    let resolvedColorVariants = null;
+    if (rawColorVariants) {
+      try {
+        resolvedColorVariants = resolveColorVariantsPayload(
+          rawColorVariants,
+          req.files || [],
+          validStatus !== "draft",
+        );
+      } catch (cvError) {
+        return res.status(400).json({
+          success: false,
+          message: cvError.message,
+        });
+      }
+    }
+
+    let productImage = [];
+    if (resolvedColorVariants && resolvedColorVariants.length > 0) {
+      const defaultColor =
+        resolvedColorVariants.find((c) => c.isDefault) || resolvedColorVariants[0];
+      productImage = defaultColor.images.map((img) => img.url);
+      if (productImage.length === 0) {
+        productImage = resolvedColorVariants.flatMap((c) => c.images.map((img) => img.url));
+      }
+    } else if (req.files && req.files.length > 0) {
+      productImage = req.files.map((file) => `/uploads/${file.filename}`);
+    }
+
+    if (validStatus !== "draft" && productImage.length === 0) {
       return res.status(400).json({
         success: false,
-        message: "Product image is required",
+        message: "At least one product image is required",
       });
     }
-    const productImage = req.files.map((file) => `/uploads/${file.filename}`);
 
     /* =====================
-     CATEGORY VALIDATION
+     CATEGORY & BRAND RESOLUTION
   ====================== */
-    const [subCategoryDoc, brandExist] = await Promise.all([
-      SubCategory.findOne({ _id: subCategoryId }),
-      brandModal.findOne({ _id: brandId, isActive: true }),
-    ]);
-
+    let subCategoryDoc = subCategoryId
+      ? await SubCategory.findOne({ _id: subCategoryId })
+      : null;
+    if (!subCategoryDoc && categoryId) {
+      subCategoryDoc = await SubCategory.findOne({ categoryId });
+    }
     if (!subCategoryDoc) {
+      subCategoryDoc = await SubCategory.findOne();
+    }
+
+    const resolvedCategoryId = categoryId || subCategoryDoc?.categoryId;
+    if (!resolvedCategoryId || !subCategoryDoc) {
       return res.status(400).json({
         success: false,
-        message: "Invalid sub category for selected category",
+        message: "Valid category is required",
       });
     }
-    // console.log(subCategoryDoc);
+
+    let brandExist = brandId
+      ? await brandModal.findOne({ _id: brandId, isActive: true })
+      : await brandModal.findOne({ isActive: true });
     if (!brandExist) {
       return res.status(400).json({
         success: false,
-        message: "Invalid brand or inactive",
+        message: "Invalid brand or no active brand found",
       });
     }
+    const resolvedHsnCode = String(hsnCode || sku || "000000").trim();
+    const resolvedGender = gender || "Men";
 
     const normalizeArray = (data) => {
       if (!data) return [];
@@ -192,22 +327,37 @@ export const createProduct = async (req, res) => {
     ====================== */
     const slug = await generateProductSlug(req.body.name);
     const parsedLowStock = Math.max(0, Number(lowStockThreshold ?? 10) || 10);
+    const toBool = (val, fallback = false) => {
+      if (val === undefined || val === null || val === "") return fallback;
+      if (typeof val === "boolean") return val;
+      return String(val).toLowerCase() === "true";
+    };
+
     const product = await Product.create({
       sellerId: req.user.id,
       wearTypeId,
-      brandId,
-      categoryId: subCategoryDoc.categoryId,
-      subCategoryId,
+      brandId: brandExist._id,
+      categoryId: resolvedCategoryId,
+      subCategoryId: subCategoryDoc._id,
       name: name.trim(),
-      hsnCode,
+      hsnCode: resolvedHsnCode,
       slug,
-      gender,
+      gender: resolvedGender,
       description,
       status: validStatus,
       lowStockThreshold: parsedLowStock,
       specifications: parsedSpecifications,
       productImage,
+      colorVariants: resolvedColorVariants || [],
+      colorValue: resolvedColorVariants
+        ? resolvedColorVariants.map((c) => ({ name: c.colorName, hex: c.colorCode }))
+        : [],
       keywords: parsedKeywords,
+      collectionName: collectionName ? String(collectionName).trim() : "",
+      isNewArrival: toBool(isNewArrival, true),
+      isTopRated: toBool(isTopRated, false),
+      isTrending: toBool(isTrending, false),
+      isBestSelling: toBool(isBestSelling, false),
     });
 
     const resolvedSellingPrice = Number(sellingPrice ?? price ?? 0);
@@ -215,33 +365,95 @@ export const createProduct = async (req, res) => {
     const resolvedCostPrice = Number(costPrice ?? costPerItem ?? 0);
     const resolvedStock = Math.max(0, Number(stock ?? quantity ?? 0) || 0);
 
+    let parsedSizes = [];
+    if (rawSizes) {
+      if (Array.isArray(rawSizes)) {
+        parsedSizes = rawSizes.map((s) => String(s).trim()).filter(Boolean);
+      } else if (typeof rawSizes === "string") {
+        try {
+          const maybeArr = JSON.parse(rawSizes);
+          if (Array.isArray(maybeArr)) {
+            parsedSizes = maybeArr.map((s) => String(s).trim()).filter(Boolean);
+          }
+        } catch {
+          parsedSizes = rawSizes.split(",").map((s) => s.trim()).filter(Boolean);
+        }
+      }
+    }
+    if (parsedSizes.length === 0) {
+      parsedSizes = size ? [String(size).trim()] : ["M", "L", "XL", "XXL"];
+    }
+
     let defaultVariant = null;
     if (resolvedSellingPrice > 0) {
-      const resolvedSku =
-        (sku && String(sku).trim()) ||
-        `WR-${String(hsnCode).trim()}-${Date.now().toString().slice(-5)}`;
+      if (resolvedColorVariants && resolvedColorVariants.length > 0) {
+        const totalCombinations = resolvedColorVariants.length * parsedSizes.length;
+        const perVariantStock = Math.max(1, Math.floor(resolvedStock / totalCombinations) || resolvedStock);
+        const baseSku = (sku && String(sku).trim()) || `WR-${resolvedHsnCode}-${Date.now().toString().slice(-4)}`;
 
-      defaultVariant = await ProductVariant.create({
-        productId: product._id,
-        sellerId: req.user.id,
-        variantTitle: `${name.trim()} - ${color || "Default"} / ${size || "Free"}`,
-        variantDiscription: description,
-        size: size || "Free",
-        color: color || "Default",
-        pricing: {
-          costPrice: resolvedCostPrice,
-          mrp: Math.max(1, resolvedMrp || resolvedSellingPrice),
-          sellingPrice: Math.max(1, resolvedSellingPrice),
-        },
-        stock: resolvedStock,
-        sku: resolvedSku,
-        variantImages: productImage,
-        status: "approved",
-        isActive: true,
-      });
+        for (let cIdx = 0; cIdx < resolvedColorVariants.length; cIdx++) {
+          const cv = resolvedColorVariants[cIdx];
+          for (let sIdx = 0; sIdx < parsedSizes.length; sIdx++) {
+            const sz = parsedSizes[sIdx];
+            const isFirst = cIdx === 0 && sIdx === 0;
+            const variantDoc = await ProductVariant.create({
+              productId: product._id,
+              sellerId: req.user.id,
+              variantTitle: `${name.trim()} - ${cv.colorName} / ${sz}`,
+              variantDiscription: description,
+              size: sz,
+              color: cv.colorName,
+              pricing: {
+                costPrice: resolvedCostPrice,
+                mrp: Math.max(1, resolvedMrp || resolvedSellingPrice),
+                sellingPrice: Math.max(1, resolvedSellingPrice),
+              },
+              stock: isFirst
+                ? Math.max(0, resolvedStock - perVariantStock * (totalCombinations - 1))
+                : perVariantStock,
+              sku: totalCombinations > 1 ? `${baseSku}-${cv.colorName.slice(0, 3).toUpperCase()}-${sz}` : baseSku,
+              variantImages: cv.images.map((i) => i.url),
+              status: "approved",
+              isActive: true,
+            });
+            if ((cv.isDefault && sIdx === 0) || !defaultVariant) {
+              defaultVariant = variantDoc;
+            }
+          }
+        }
+      } else {
+        const resolvedSku =
+          (sku && String(sku).trim()) ||
+          `WR-${resolvedHsnCode}-${Date.now().toString().slice(-5)}`;
 
-      product.defaultVariantId = defaultVariant._id;
-      await product.save();
+        for (let sIdx = 0; sIdx < parsedSizes.length; sIdx++) {
+          const sz = parsedSizes[sIdx];
+          const variantDoc = await ProductVariant.create({
+            productId: product._id,
+            sellerId: req.user.id,
+            variantTitle: `${name.trim()} - ${color || "Default"} / ${sz}`,
+            variantDiscription: description,
+            size: sz,
+            color: color || "Default",
+            pricing: {
+              costPrice: resolvedCostPrice,
+              mrp: Math.max(1, resolvedMrp || resolvedSellingPrice),
+              sellingPrice: Math.max(1, resolvedSellingPrice),
+            },
+            stock: sIdx === 0 ? resolvedStock : 0,
+            sku: parsedSizes.length > 1 ? `${resolvedSku}-${sz}` : resolvedSku,
+            variantImages: productImage,
+            status: "approved",
+            isActive: true,
+          });
+          if (!defaultVariant) defaultVariant = variantDoc;
+        }
+      }
+
+      if (defaultVariant) {
+        product.defaultVariantId = defaultVariant._id;
+        await product.save();
+      }
     }
 
     return res.status(201).json({
@@ -445,6 +657,9 @@ export const getProducts = async (req, res) => {
           name: 1,
           slug: 1,
           productImage: 1,
+          colorVariants: 1,
+          colorValue: 1,
+          brandId: 1,
           categoryId: 1,
           subCategoryId: 1,
           description: 1,
@@ -461,10 +676,13 @@ export const getProducts = async (req, res) => {
           rating: 1,
           totalRatings: 1,
           isNewArrival: 1,
+          isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
-          isTopRated: 1,
+          collectionName: 1,
           returnPolicyDays: 1,
+          createdAt: 1,
+          updatedAt: 1,
 
           mrp: 1,
           startingPrice: 1,
@@ -480,9 +698,13 @@ export const getProducts = async (req, res) => {
 
     /* ---------------- SORT ---------------- */
 
-    if (sort === "price_low") pipeline.push({ $sort: { startingPrice: 1 } });
-
-    if (sort === "price_high") pipeline.push({ $sort: { startingPrice: -1 } });
+    if (sort === "price_low") {
+      pipeline.push({ $sort: { startingPrice: 1, _id: -1 } });
+    } else if (sort === "price_high") {
+      pipeline.push({ $sort: { startingPrice: -1, _id: -1 } });
+    } else {
+      pipeline.push({ $sort: { createdAt: -1, _id: -1 } });
+    }
 
     /* ---------------- PAGINATION ---------------- */
 
@@ -736,6 +958,8 @@ export const getProductsForWeb = async (req, res) => {
         $project: {
           name: 1,
           productImage: 1,
+          colorVariants: 1,
+          brandId: 1,
           categoryId: 1,
           subCategoryId: 1,
           description: 1,
@@ -745,9 +969,16 @@ export const getProductsForWeb = async (req, res) => {
           sizeType: "$subCategory.sizeType",
           rating: 1,
           totalRatings: 1,
+          isNewArrival: 1,
+          isTopRated: 1,
+          isTrending: 1,
+          isBestSelling: 1,
+          collectionName: 1,
+          isNewArrival: 1,
           isTrending: 1,
           isBestSelling: 1,
           isTopRated: 1,
+          collectionName: 1,
           mrp: 1,
           startingPrice: 1,
           sizeValue: 1,
@@ -766,6 +997,8 @@ export const getProductsForWeb = async (req, res) => {
       pipeline.push({ $sort: { startingPrice: 1, _id: 1 } });
     } else if (sort === "price_desc" || sort === "price_high") {
       pipeline.push({ $sort: { startingPrice: -1, _id: 1 } });
+    } else {
+      pipeline.push({ $sort: { createdAt: -1, _id: -1 } });
     }
 
     /* ---------------- PAGINATION ---------------- */
@@ -901,15 +1134,20 @@ export const getProductById = async (req, res) => {
       });
     }
 
+    const includeInactive = req.query.includeInactive === "true";
     let product;
     if (mongoose.isValidObjectId(identifier)) {
-      product = await Product.findOne({ _id: identifier, isActive: true })
+      product = await Product.findOne(
+        includeInactive ? { _id: identifier } : { _id: identifier, isActive: true },
+      )
         .populate("brandId", "name slug logo")
         .populate("categoryId", "name slug")
         .populate("subCategoryId", "name slug")
         .lean();
     } else {
-      product = await Product.findOne({ slug: identifier, isActive: true })
+      product = await Product.findOne(
+        includeInactive ? { slug: identifier } : { slug: identifier, isActive: true },
+      )
         .populate("brandId", "name slug logo")
         .populate("categoryId", "name slug")
         .populate("subCategoryId", "name slug")
@@ -957,10 +1195,19 @@ export const getProductById = async (req, res) => {
       }
     }
 
-    const availableColors = Array.from(colorMap.values()).map((c) => ({
-      ...c,
-      images: c.images.length ? c.images : (product.productImage || []),
-    }));
+    const availableColors =
+      Array.isArray(product.colorVariants) && product.colorVariants.length > 0
+        ? product.colorVariants.map((cv) => ({
+            name: cv.colorName.toLowerCase(),
+            label: cv.colorName,
+            colorCode: cv.colorCode,
+            isDefault: Boolean(cv.isDefault),
+            images: cv.images.map((img) => img.url),
+          }))
+        : Array.from(colorMap.values()).map((c) => ({
+            ...c,
+            images: c.images.length ? c.images : product.productImage || [],
+          }));
 
     const allVariantImages = variants.flatMap((v) => (Array.isArray(v.variantImages) ? v.variantImages : [])).filter(Boolean);
     const productImages = Array.isArray(product.productImage) ? product.productImage.filter(Boolean) : [];
@@ -1088,7 +1335,7 @@ export const updateProduct = async (req, res) => {
         .json({ success: false, message: "Product not found" });
     }
 
-    if (product.sellerId.toString() !== req.user.id.toString()) {
+    if (String(req.user?.role || "").toLowerCase() !== "superadmin" && product.sellerId.toString() !== req.user.id.toString()) {
       return res.status(403).json({ success: false, message: "Not allowed" });
     }
 
@@ -1097,11 +1344,19 @@ export const updateProduct = async (req, res) => {
     const editableFields = [
       "name",
       "description",
+      "brandId",
+      "categoryId",
+      "gender",
+      "lowStockThreshold",
       "specifications",
       "returnPolicyDays",
       "keywords",
       "trend",
       "collectionName",
+      "isNewArrival",
+      "isTopRated",
+      "isTrending",
+      "isBestSelling",
       "print",
       "fit",
       "fabric",
@@ -1114,7 +1369,14 @@ export const updateProduct = async (req, res) => {
 
     editableFields.forEach((field) => {
       if (req.body[field] !== undefined) {
-        updates[field] = req.body[field];
+        if (["isNewArrival", "isTopRated", "isTrending", "isBestSelling"].includes(field)) {
+          updates[field] =
+            typeof req.body[field] === "boolean"
+              ? req.body[field]
+              : String(req.body[field]).toLowerCase() === "true";
+        } else {
+          updates[field] = req.body[field];
+        }
       }
     });
 
@@ -1127,9 +1389,37 @@ export const updateProduct = async (req, res) => {
   }
 }
 
-    /* ------------ IMAGE ------------ */
+    /* ------------ COLOR VARIANTS & IMAGE ------------ */
 
-    if (req.files?.length) {
+    if (req.body.colorVariants !== undefined) {
+      let resolvedColorVariants;
+      try {
+        resolvedColorVariants = resolveColorVariantsPayload(
+          req.body.colorVariants,
+          req.files || [],
+          req.body.status !== "draft",
+        );
+      } catch (cvError) {
+        return res.status(400).json({
+          success: false,
+          message: cvError.message,
+        });
+      }
+      if (resolvedColorVariants) {
+        updates.colorVariants = resolvedColorVariants;
+        updates.colorValue = resolvedColorVariants.map((c) => ({
+          name: c.colorName,
+          hex: c.colorCode,
+        }));
+        const defaultColor =
+          resolvedColorVariants.find((c) => c.isDefault) || resolvedColorVariants[0];
+        const primaryImgs = defaultColor.images.map((img) => img.url);
+        updates.productImage =
+          primaryImgs.length > 0
+            ? primaryImgs
+            : resolvedColorVariants.flatMap((c) => c.images.map((img) => img.url));
+      }
+    } else if (req.files?.length) {
       updates.productImage = req.files.map(
         (file) => `/uploads/${file.filename}`,
       );
@@ -1163,8 +1453,16 @@ export const updateProduct = async (req, res) => {
 
     if (req.body.status === "draft") {
       updates.status = "draft";
+      updates.isActive = true;
+    } else if (req.body.status === "active" || req.body.status === "approved") {
+      updates.status = "approved";
+      updates.isActive = true;
+    } else if (req.body.status === "archived" || req.body.status === "rejected") {
+      updates.status = "rejected";
+      updates.isActive = false;
     } else {
       updates.status = "pending";
+      updates.isActive = true;
     }
 
     const updatedProduct = await Product.findByIdAndUpdate(
@@ -1189,11 +1487,7 @@ export const updateProduct = async (req, res) => {
 
 export const deleteProduct = async (req, res) => {
   try {
-    const product = await Product.findByIdAndUpdate(
-      req.params.id,
-      { isActive: false },
-      { new: true },
-    );
+    const product = await Product.findById(req.params.id);
 
     if (!product) {
       return res.status(404).json({
@@ -1202,6 +1496,18 @@ export const deleteProduct = async (req, res) => {
       });
     }
 
+    if (String(req.user?.role || "").toLowerCase() !== "superadmin" && product.sellerId?.toString() !== req.user?.id?.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "Not allowed to delete this product",
+      });
+    }
+
+    await Promise.all([
+      ProductVariant.deleteMany({ productId: product._id }),
+      Product.findByIdAndDelete(product._id),
+    ]);
+
     return res.status(200).json({
       success: true,
       message: "Product deleted successfully",
@@ -1209,7 +1515,7 @@ export const deleteProduct = async (req, res) => {
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "Failed to delete product",
+      message: error.message || "Failed to delete product",
     });
   }
 };
@@ -1412,9 +1718,11 @@ export const getFeaturedProducts = async (req, res) => {
           categoryId: 1,
           subCategoryId: 1,
           gender: 1,
+          isNewArrival: 1,
           isTrending: 1,
           isBestSelling: 1,
           isTopRated: 1,
+          collectionName: 1,
           isNewArrival: 1,
           startingPrice: 1,
           mrp: 1,

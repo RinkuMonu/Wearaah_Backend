@@ -2,11 +2,14 @@ import express from "express";
 import {
   createReview,
   deleteReview,
+  deleteReviewAdmin,
+  getAllReviewsAdmin,
   getMyReviews,
   getReviewsByOrder,
   getReviewsByVariant,
   toggleReaction,
   updateReview,
+  updateReviewStatusAdmin,
 } from "../controllers/review.controller.js";
 
 import { protect } from "../middlewares/auth.middleware.js";
@@ -29,5 +32,10 @@ reviewRoute.get("/", getReviewsByVariant);
 reviewRoute.get("/byorderID", protect, getReviewsByOrder);
 reviewRoute.put("/update/:reviewId", protect, updateReview);
 reviewRoute.delete("/delete/:reviewId", protect, deleteReview);
+
+/* ADMIN */
+reviewRoute.get("/admin/all", protect, isSuperAdmin, getAllReviewsAdmin);
+reviewRoute.put("/admin/:reviewId/status", protect, isSuperAdmin, updateReviewStatusAdmin);
+reviewRoute.delete("/admin/:reviewId", protect, isSuperAdmin, deleteReviewAdmin);
 
 export default reviewRoute;

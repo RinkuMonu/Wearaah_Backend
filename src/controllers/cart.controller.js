@@ -8,6 +8,14 @@ export const addToCart = async (req, res) => {
   try {
     const userId = req.user.id;
     const { variantId, quantity = 1 } = req.body;
+    const qty = Number(quantity);
+
+    if (!variantId || !Number.isFinite(qty) || qty <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid variantId and positive quantity are required"
+      });
+    }
 
     // 🔹 Variant check
     const variant = await productVariantModel.findById(variantId).populate({
@@ -20,13 +28,6 @@ export const addToCart = async (req, res) => {
     }
 
     const product = variant.productId;
-    // 🔹 Stock check
-    if (variant.stock < quantity) {
-      return res.status(400).json({
-        success: false,
-        message: `only ${variant.stock} items available in stock`
-      });
-    }
 
     // 🔹 Get or create cart
     let cart = await CartModal.findOne({ user: userId });
@@ -37,17 +38,27 @@ export const addToCart = async (req, res) => {
 
     // 🔹 Check existing item
     const existingItem = cart.items.find(
-      (item) => item.variantId.toString() === variantId
+      (item) => item.variantId.toString() === variantId.toString()
     );
 
+    const newTotalQuantity = existingItem ? existingItem.quantity + qty : qty;
+
+    // 🔹 Stock check (against total quantity in cart, not just delta)
+    if (variant.stock <= 0 || newTotalQuantity > variant.stock) {
+      return res.status(400).json({
+        success: false,
+        message: `Only ${variant.stock} items available in stock`
+      });
+    }
+
     if (existingItem) {
-      existingItem.quantity += quantity;
+      existingItem.quantity = newTotalQuantity;
     } else {
       cart.items.push({
         productId: product._id,
         variantId: variant._id,
         sellerId: variant.sellerId,
-        quantity,
+        quantity: qty,
       });
     }
 

@@ -36,8 +36,8 @@ export const createBanner = async (req, res) => {
     }
 console.log(req.file);
 
-    // ✅ single image
-    const image = req.file ? `/uploads/${req.file.filename}` : null;
+    // ✅ single image or imageUrl fallback
+    const image = req.file ? `/uploads/${req.file.filename}` : req.body.imageUrl || null;
 
     if (!image) {
       return res.status(400).json({
@@ -88,9 +88,9 @@ console.log(req.file);
 
 export const getBanners = async (req, res) => {
   try {
-    const { deviceType, position, targetGender } = req.query;
+    const { deviceType, position, targetGender, includeInactive } = req.query;
 
-    const filter = { isActive: true };
+    const filter = includeInactive === "true" ? {} : { isActive: true };
 
     if (deviceType) {
       filter.deviceType = { $in: [deviceType, "both"] };
