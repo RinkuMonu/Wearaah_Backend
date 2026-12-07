@@ -34,7 +34,7 @@ const bannerSchema = new mongoose.Schema(
         "delivery",
         "sidebar",
         "footer",
-        "custom", 
+        "custom",
       ],
       default: "homepage-top",
       index: true,
@@ -59,11 +59,28 @@ const bannerSchema = new mongoose.Schema(
       enum: ["category", "subcategory", "product", "brand", "external", "none"],
       default: "none",
     },
+
     ctaText: {
       type: String,
+      trim: true,
     },
-    startDate: Date,
-    endDate: Date,
+
+    displayOrder: {
+      type: Number,
+      default: 0,
+      index: true,
+    },
+
+    startDate: {
+      type: Date,
+      default: null,
+    },
+
+    endDate: {
+      type: Date,
+      default: null,
+    },
+
     targetGender: {
       type: String,
       enum: ["men", "women", "kids", "unisex", "all"],
@@ -81,8 +98,9 @@ const bannerSchema = new mongoose.Schema(
       ref: "User",
     },
   },
-  { timestamps: true },
+  { timestamps: true }
 );
 
 const Banner = mongoose.model("Banner", bannerSchema);
+
 export default Banner;

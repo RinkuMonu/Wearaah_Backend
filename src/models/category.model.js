@@ -14,17 +14,6 @@ const categorySchema = new mongoose.Schema(
       index: true,
       required: true,
       trim: true,
-      enum: [
-        "Western Wear",
-        "Ethnic Wear",
-        "Innerwear",
-        "Sportswear",
-        "Sleepwear",
-        "Swimwear",
-        "Accessories",
-        "Winter wear",
-        "Summer wear",
-      ]
     },
     description: {
       type: String,

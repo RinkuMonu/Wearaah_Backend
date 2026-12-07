@@ -60,6 +60,21 @@ const productSchema = new mongoose.Schema(
     },
     productImage: [String],
 
+    colorVariants: [
+      {
+        colorName: { type: String, required: true, trim: true },
+        colorCode: { type: String, required: true, trim: true },
+        isDefault: { type: Boolean, default: false },
+        images: [
+          {
+            url: { type: String, required: true },
+            isPrimary: { type: Boolean, default: false },
+            position: { type: Number, default: 1 },
+          },
+        ],
+      },
+    ],
+
     sizeType: {
       type: String,
       enum: ["alpha", "numeric", "free"],
@@ -98,6 +113,12 @@ const productSchema = new mongoose.Schema(
     },
 
     trend: { type: String, trim: true, default: "" },
+    collectionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Collection",
+      default: null,
+      index: true,
+    },
     collectionName: { type: String, trim: true, default: "" },
     print: { type: String, trim: true, default: "" },
     fit: { type: String, trim: true, default: "" },

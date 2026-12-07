@@ -438,6 +438,15 @@ export const login = async (req, res) => {
     }
 };
 
+export const getGoogleConfig = async (_req, res) => {
+    const clientId = String(globalThis.process.env.GOOGLE_CLIENT_ID || "").trim();
+    return res.status(200).json({
+        success: true,
+        configured: Boolean(clientId),
+        clientId,
+    });
+};
+
 export const googleLogin = async (req, res) => {
     try {
         const profile = await verifyGoogleCredential(req.body?.credential);
