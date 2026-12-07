@@ -156,6 +156,7 @@ export const createProduct = async (req, res) => {
       size,
       sizes: rawSizes,
       color,
+      collectionId,
       collectionName,
       isNewArrival,
       isTopRated,
@@ -353,6 +354,7 @@ export const createProduct = async (req, res) => {
         ? resolvedColorVariants.map((c) => ({ name: c.colorName, hex: c.colorCode }))
         : [],
       keywords: parsedKeywords,
+      collectionId: collectionId && mongoose.isValidObjectId(collectionId) ? collectionId : null,
       collectionName: collectionName ? String(collectionName).trim() : "",
       isNewArrival: toBool(isNewArrival, true),
       isTopRated: toBool(isTopRated, false),
@@ -480,6 +482,7 @@ export const getProducts = async (req, res) => {
       search,
       category,
       subCategory,
+      collection,
       brand,
       color,
       size,
@@ -520,6 +523,14 @@ export const getProducts = async (req, res) => {
       productMatch.subCategoryId = new mongoose.Types.ObjectId(subCategory);
 
     if (brand) productMatch.brandId = new mongoose.Types.ObjectId(brand);
+
+    if (collection) {
+      if (mongoose.isValidObjectId(collection)) {
+        productMatch.collectionId = new mongoose.Types.ObjectId(collection);
+      } else {
+        productMatch.collectionName = { $regex: collection, $options: "i" };
+      }
+    }
 
     if (isTrending === "true") productMatch.isTrending = true;
     if (isBestSelling === "true") productMatch.isBestSelling = true;
@@ -679,6 +690,7 @@ export const getProducts = async (req, res) => {
           isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
+          collectionId: 1,
           collectionName: 1,
           returnPolicyDays: 1,
           createdAt: 1,
@@ -745,6 +757,7 @@ export const getProductsForWeb = async (req, res) => {
       search,
       category,
       subCategory,
+      collection,
       brand,
       gender,
       color,
@@ -763,6 +776,7 @@ export const getProductsForWeb = async (req, res) => {
       "search",
       "category",
       "subCategory",
+      "collection",
       "brand",
       "gender",
       "color",
@@ -826,6 +840,14 @@ export const getProductsForWeb = async (req, res) => {
             products: [],
           });
         }
+      }
+    }
+
+    if (collection) {
+      if (mongoose.isValidObjectId(collection)) {
+        productMatch.collectionId = new mongoose.Types.ObjectId(collection);
+      } else {
+        productMatch.collectionName = { $regex: collection, $options: "i" };
       }
     }
 
@@ -974,11 +996,7 @@ export const getProductsForWeb = async (req, res) => {
           isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
-          collectionName: 1,
-          isNewArrival: 1,
-          isTrending: 1,
-          isBestSelling: 1,
-          isTopRated: 1,
+          collectionId: 1,
           collectionName: 1,
           mrp: 1,
           startingPrice: 1,
@@ -1460,6 +1478,7 @@ export const updateProduct = async (req, res) => {
       "returnPolicyDays",
       "keywords",
       "trend",
+      "collectionId",
       "collectionName",
       "isNewArrival",
       "isTopRated",
@@ -1830,8 +1849,8 @@ export const getFeaturedProducts = async (req, res) => {
           isTrending: 1,
           isBestSelling: 1,
           isTopRated: 1,
+          collectionId: 1,
           collectionName: 1,
-          isNewArrival: 1,
           startingPrice: 1,
           mrp: 1,
           colors: 1,

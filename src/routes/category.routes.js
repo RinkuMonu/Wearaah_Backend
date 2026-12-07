@@ -20,6 +20,7 @@ categoryRoute.post(
     "/quick",
     protect,
     isSuperAdmin,
+    upload.single("smallimage"),
     quickCreateCategory
 );
 

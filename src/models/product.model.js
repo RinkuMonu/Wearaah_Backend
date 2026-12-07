@@ -113,6 +113,12 @@ const productSchema = new mongoose.Schema(
     },
 
     trend: { type: String, trim: true, default: "" },
+    collectionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Collection",
+      default: null,
+      index: true,
+    },
     collectionName: { type: String, trim: true, default: "" },
     print: { type: String, trim: true, default: "" },
     fit: { type: String, trim: true, default: "" },
