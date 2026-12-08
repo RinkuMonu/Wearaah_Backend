@@ -1268,16 +1268,16 @@ export const getProductById = async (req, res) => {
     const availableColors =
       Array.isArray(product.colorVariants) && product.colorVariants.length > 0
         ? product.colorVariants.map((cv) => ({
-            name: cv.colorName.toLowerCase(),
-            label: cv.colorName,
-            colorCode: cv.colorCode,
-            isDefault: Boolean(cv.isDefault),
-            images: cv.images.map((img) => img.url),
-          }))
+          name: cv.colorName.toLowerCase(),
+          label: cv.colorName,
+          colorCode: cv.colorCode,
+          isDefault: Boolean(cv.isDefault),
+          images: cv.images.map((img) => img.url),
+        }))
         : Array.from(colorMap.values()).map((c) => ({
-            ...c,
-            images: c.images.length ? c.images : product.productImage || [],
-          }));
+          ...c,
+          images: c.images.length ? c.images : product.productImage || [],
+        }));
 
     // 6. Product images + variant images
     const allVariantImages = variants
@@ -2041,7 +2041,5 @@ export const getRelatedProducts = async (req, res) => {
     });
   }
 };
-
-
 
 
