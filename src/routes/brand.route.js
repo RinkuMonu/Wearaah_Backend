@@ -1,6 +1,7 @@
 import express from "express";
 import {
   createBrand,
+  quickCreateBrand,
   getBrands,
   getSingleBrand,
   updateBrand,
@@ -15,6 +16,14 @@ import { isSuperAdmin } from "../middlewares/role.middleware.js";
 import { upload } from "../config/multer.js";
 
 const brandRoute = express.Router();
+
+brandRoute.post(
+  "/quick",
+  protect,
+  isSuperAdmin,
+  upload.single("logo"),
+  quickCreateBrand,
+);
 
 brandRoute.post(
   "/",

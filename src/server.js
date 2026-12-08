@@ -7,6 +7,7 @@ import http from "http";
 import adminRoutes from "./routes/admin.routes.js";
 import authRoute from "./routes/auth.route.js";
 import categoryRoute from "./routes/category.routes.js";
+import collectionRoute from "./routes/collection.routes.js";
 import addvarintRoute from "./routes/addvariantroute.js";
 import subcategoryRoute from "./routes/subcategory.js";
 import orderRoutes from "./routes/order.routes.js";
@@ -108,6 +109,7 @@ app.use("/api/product", (req, res, next) => {
 }, adminRoutes);
 
 app.use("/api/category", categoryRoute);
+app.use("/api/collection", collectionRoute);
 app.use("/api/subcategory", subcategoryRoute);
 app.use("/api/variant", addvarintRoute);
 // withdrawal request

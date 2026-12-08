@@ -1,5 +1,57 @@
+import mongoose from "mongoose";
 import { deleteLocalFile } from "../config/multer.js";
 import Category from "../models/category.model.js";
+
+export const quickCreateCategory = async (req, res) => {
+    try {
+        const name = String(req.body.name || "").trim();
+        const description = String(req.body.description || name).trim();
+        if (!name) {
+            return res.status(400).json({
+                success: false,
+                message: "Category name is required"
+            });
+        }
+
+        const exists = await Category.findOne({ name: new RegExp(`^${name}$`, "i") }).lean();
+        if (exists) {
+            return res.status(409).json({
+                success: false,
+                message: "Category already exists"
+            });
+        }
+
+        const lastCat = await Category.findOne().sort({ displayOrder: -1 }).select("displayOrder").lean();
+        const nextOrder = (Number(lastCat?.displayOrder) || 0) + 1;
+        const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+
+        const smallimage = req.file
+            ? `/uploads/${req.file.filename}`
+            : (req.body.imageUrl ? String(req.body.imageUrl).trim() : "/uploads/category-placeholder.png");
+
+        const category = await Category.create({
+            createBy: req.user.id,
+            name,
+            slug,
+            description,
+            displayOrder: nextOrder,
+            smallimage,
+            isActive: req.body.status !== "hidden",
+            showOnHome: req.body.showOnHome !== "false" && req.body.showOnHome !== false,
+        });
+
+        return res.status(201).json({
+            success: true,
+            message: "Category created successfully",
+            category
+        });
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message || "Failed to create category"
+        });
+    }
+};
 
 /* =========================
    CREATE CATEGORY
@@ -280,17 +332,27 @@ export const updateCategory = async (req, res) => {
 ========================= */
 export const deleteCategory = async (req, res) => {
     try {
-        const category = await Category.findByIdAndUpdate(
-            req.params.id,
-            { isActive: false },
-            { new: true }
-        );
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid category ID"
+            });
+        }
+
+        const category = await Category.findByIdAndDelete(req.params.id);
 
         if (!category) {
             return res.status(404).json({
                 success: false,
                 message: "Category not found"
             });
+        }
+
+        if (category.smallimage && category.smallimage.startsWith("/uploads/")) {
+            deleteLocalFile(category.smallimage);
+        }
+        if (category.bannerimage && category.bannerimage.startsWith("/uploads/")) {
+            deleteLocalFile(category.bannerimage);
         }
 
         return res.status(200).json({
@@ -300,7 +362,7 @@ export const deleteCategory = async (req, res) => {
     } catch (error) {
         return res.status(500).json({
             success: false,
-            message: "Failed to delete category"
+            message: error.message || "Failed to delete category"
         });
     }
 };

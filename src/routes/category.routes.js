@@ -1,6 +1,7 @@
 import express from "express";
 import {
     createCategory,
+    quickCreateCategory,
     getCategories,
     getCategoryById,
     updateCategory,
@@ -15,6 +16,14 @@ import { upload } from "../config/multer.js";
 const categoryRoute = express.Router();
 
 /* ADMIN */
+categoryRoute.post(
+    "/quick",
+    protect,
+    isSuperAdmin,
+    upload.single("smallimage"),
+    quickCreateCategory
+);
+
 categoryRoute.post(
     "/",
     protect,
