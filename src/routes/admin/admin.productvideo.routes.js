@@ -4,6 +4,7 @@ import express from "express";
 import {
     uploadProductVideo,
     getProductVideo,
+    getAllProductVideos,
     deleteProductVideo,
     updateProductVideo,
 } from "../../controllers/admin/admin.productvideo.controller.js";
@@ -38,6 +39,8 @@ router.get(
     isSuperAdmin,
     getProductVideo
 );
+//Get All Videos
+router.get("/", protect, isSuperAdmin, getAllProductVideos);
 
 // Update / Replace Product Video
 router.put(

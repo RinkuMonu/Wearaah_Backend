@@ -75,6 +75,27 @@ export const uploadProductVideo = async (req, res) => {
     }
 };
 
+//Get All Videos 
+// Get All Product Videos
+export const getAllProductVideos = async (req, res) => {
+    try {
+        const products = await Product.find({
+            "productVideo.url": { $nin: ["", null] }
+        }).select("name productVideo");
+
+        return res.status(200).json({
+            success: true,
+            count: products.length,
+            videos: products
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+};
 
 // Get Product Video
 export const getProductVideo = async (req, res) => {
