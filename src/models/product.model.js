@@ -185,6 +185,14 @@ const productSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    isTopCategory: {
+      type: Boolean,
+      default: false,
+    },
+    isFiftyPercentDiscount: {
+      type: Boolean,
+      default: false,
+    },
     saleCount: {
       type: Number,
       default: 0,

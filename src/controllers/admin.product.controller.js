@@ -180,6 +180,8 @@ export const createProduct = async (req, res) => {
       isTopRated,
       isTrending,
       isBestSelling,
+      isTopCategory,
+      isFiftyPercentDiscount,
       colorVariants: rawColorVariants,
     } = req.body;
 
@@ -378,6 +380,8 @@ export const createProduct = async (req, res) => {
       isTopRated: toBool(isTopRated, false),
       isTrending: toBool(isTrending, false),
       isBestSelling: toBool(isBestSelling, false),
+      isTopCategory: toBool(isTopCategory, false),
+      isFiftyPercentDiscount: toBool(isFiftyPercentDiscount, false),
     });
 
     const resolvedSellingPrice = Number(sellingPrice ?? price ?? 0);
@@ -512,6 +516,8 @@ export const getProducts = async (req, res) => {
       isTrending,
       isBestSelling,
       isTopRated,
+      isTopCategory,
+      isFiftyPercentDiscount,
     } = req.query;
     const { id, role } = req.user;
 
@@ -555,6 +561,8 @@ export const getProducts = async (req, res) => {
     if (isTrending === "true") productMatch.isTrending = true;
     if (isBestSelling === "true") productMatch.isBestSelling = true;
     if (isTopRated === "true") productMatch.isTopRated = true;
+    if (isTopCategory === "true") productMatch.isTopCategory = true;
+    if (isFiftyPercentDiscount === "true") productMatch.isFiftyPercentDiscount = true;
 
     /* ---------------- VARIANT MATCH ---------------- */
 
@@ -711,6 +719,8 @@ export const getProducts = async (req, res) => {
           isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
+          isTopCategory: 1,
+          isFiftyPercentDiscount: 1,
           collectionId: 1,
           collectionName: 1,
           returnPolicyDays: 1,
@@ -792,6 +802,8 @@ export const getProductsForWeb = async (req, res) => {
       isBestSelling,
       isTopRated,
       isNewArrival,
+      isTopCategory,
+      isFiftyPercentDiscount,
     } = req.query;
     const skipKeys = [
       "id",
@@ -814,6 +826,8 @@ export const getProductsForWeb = async (req, res) => {
       "isBestSelling",
       "isTopRated",
       "isNewArrival",
+      "isTopCategory",
+      "isFiftyPercentDiscount",
     ];
 
     const pageNumber = Math.max(1, Math.floor(Number(page)) || 1);
@@ -925,6 +939,8 @@ export const getProductsForWeb = async (req, res) => {
     if (isBestSelling === "true") productMatch.isBestSelling = true;
     if (isTopRated === "true") productMatch.isTopRated = true;
     if (isNewArrival) productMatch.isNewArrival = true;
+    if (isTopCategory === "true") productMatch.isTopCategory = true;
+    if (isFiftyPercentDiscount === "true") productMatch.isFiftyPercentDiscount = true;
 
     const variantMatch = {
       isActive: true,
@@ -1021,6 +1037,8 @@ export const getProductsForWeb = async (req, res) => {
           isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
+          isTopCategory: 1,
+          isFiftyPercentDiscount: 1,
           collectionId: 1,
           collectionName: 1,
           mrp: 1,
@@ -1510,6 +1528,8 @@ export const updateProduct = async (req, res) => {
       "isTopRated",
       "isTrending",
       "isBestSelling",
+      "isTopCategory",
+      "isFiftyPercentDiscount",
       "print",
       "fit",
       "fabric",
@@ -1522,7 +1542,16 @@ export const updateProduct = async (req, res) => {
 
     editableFields.forEach((field) => {
       if (req.body[field] !== undefined) {
-        if (["isNewArrival", "isTopRated", "isTrending", "isBestSelling"].includes(field)) {
+        if (
+          [
+            "isNewArrival",
+            "isTopRated",
+            "isTrending",
+            "isBestSelling",
+            "isTopCategory",
+            "isFiftyPercentDiscount",
+          ].includes(field)
+        ) {
           updates[field] =
             typeof req.body[field] === "boolean"
               ? req.body[field]
@@ -1739,6 +1768,8 @@ export const adminUpdateProduct = async (req, res) => {
       "isTrending",
       "isBestSelling",
       "isTopRated",
+      "isTopCategory",
+      "isFiftyPercentDiscount",
       "returnPolicyDays",
     ];
 
@@ -1781,6 +1812,8 @@ export const getFeaturedProducts = async (req, res) => {
       bestSelling: "isBestSelling",
       topRated: "isTopRated",
       newArrival: "isNewArrival",
+      topCategory: "isTopCategory",
+      fiftyPercentDiscount: "isFiftyPercentDiscount",
     };
 
     const selectedField = featuredFields[type];
@@ -1875,6 +1908,8 @@ export const getFeaturedProducts = async (req, res) => {
           isTrending: 1,
           isBestSelling: 1,
           isTopRated: 1,
+          isTopCategory: 1,
+          isFiftyPercentDiscount: 1,
           collectionId: 1,
           collectionName: 1,
           startingPrice: 1,
