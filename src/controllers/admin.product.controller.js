@@ -688,6 +688,7 @@ export const getProducts = async (req, res) => {
           name: 1,
           slug: 1,
           productImage: 1,
+          productVideo: 1,
           colorVariants: 1,
           colorValue: 1,
           brandId: 1,

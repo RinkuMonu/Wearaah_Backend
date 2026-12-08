@@ -200,7 +200,7 @@ export const getCart = async (req, res) => {
   try {
     const userId = req.user.id
     const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 5;
+    const limit = parseInt(req.query.limit) || 50;
     const skip = (page - 1) * limit;
     const cart = await cartModel.aggregate([
       { $match: { user: userId } },

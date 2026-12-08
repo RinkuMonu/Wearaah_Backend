@@ -5,12 +5,16 @@ import Banner from "../models/banner.model.js";
 const allowedFields = [
   "bannerName",
   "description",
+  "heading",
+  "subheading",
+  "hideOverlayContent",
   "deviceType",
   "position",
   "category",
   "subcategory",
   "redirectType",
   "ctaText",
+  "ctaLink",
   "displayOrder",
   "startDate",
   "endDate",
@@ -53,12 +57,29 @@ const pickAllowedFields = (body) => {
     }
   });
 
+  if (data.category === "null" || data.category === "") {
+    data.category = null;
+  }
+
   if (data.subcategory === "null" || data.subcategory === "") {
     data.subcategory = null;
   }
 
   if (data.startDate === "") data.startDate = null;
-  if (data.endDate === "") data.endDate = null;
+  if (data.endDate === "") {
+    data.endDate = null;
+  } else if (typeof data.endDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.endDate)) {
+    data.endDate = `${data.endDate}T23:59:59.999Z`;
+  }
+
+  if (data.isActive !== undefined) {
+    data.isActive = data.isActive === true || data.isActive === "true";
+  }
+
+  if (data.hideOverlayContent !== undefined) {
+    data.hideOverlayContent =
+      data.hideOverlayContent === true || data.hideOverlayContent === "true";
+  }
 
   return data;
 };
@@ -72,13 +93,6 @@ export const createBanner = async (req, res) => {
       return res.status(400).json({
         success: false,
         message: "Banner name is required",
-      });
-    }
-
-    if (!data.category) {
-      return res.status(400).json({
-        success: false,
-        message: "Category is required",
       });
     }
 
@@ -452,7 +466,7 @@ export const getAdminBanners = async (req, res) => {
   }
 };
 
-// 8. SOFT DELETE BANNER
+// 8. DELETE BANNER
 export const deleteBanner = async (req, res) => {
   try {
     const { id } = req.params;
@@ -464,11 +478,7 @@ export const deleteBanner = async (req, res) => {
       });
     }
 
-    const banner = await Banner.findByIdAndUpdate(
-      id,
-      { isActive: false },
-      { new: true }
-    );
+    const banner = await Banner.findByIdAndDelete(id);
 
     if (!banner) {
       return res.status(404).json({
@@ -479,7 +489,7 @@ export const deleteBanner = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      message: "Banner deactivated successfully",
+      message: "Banner deleted successfully",
       banner,
     });
   } catch (error) {

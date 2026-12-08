@@ -43,7 +43,7 @@ const bannerSchema = new mongoose.Schema(
     category: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Category",
-      required: true,
+      default: null,
       index: true,
     },
 
@@ -63,6 +63,29 @@ const bannerSchema = new mongoose.Schema(
     ctaText: {
       type: String,
       trim: true,
+    },
+
+    ctaLink: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    heading: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    subheading: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+
+    hideOverlayContent: {
+      type: Boolean,
+      default: false,
     },
 
     displayOrder: {
