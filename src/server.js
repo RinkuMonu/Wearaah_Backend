@@ -35,6 +35,7 @@ import adminOperationsRoutes from "./routes/admin/admin.operations.routes.js";
 import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
+import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
 import path from "path";
 import multer from "multer";
 const app = express();
@@ -93,6 +94,9 @@ app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 //admin video routes
 app.use("/api/admin/video", productVideoRoutes);
+
+// Admin Product Combo Routes
+app.use("/api/admin/combos", productComboRoutes);
 //service route 
 app.use(
     "/uploads",
