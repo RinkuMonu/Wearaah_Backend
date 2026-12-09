@@ -34,6 +34,8 @@ import adminDashboardRoutes from "./routes/admin/admin.dashboard.routes.js";
 import adminOperationsRoutes from "./routes/admin/admin.operations.routes.js";
 import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
+import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
+import path from "path";
 import multer from "multer";
 const app = express();
 import { initSocket } from "./config/socket.js";
@@ -81,8 +83,7 @@ app.get(["/", "/api"], (req, res) => {
     });
 });
 
-//service routes
-app.use("/uploads", express.static("uploads"));
+
 
 //admin routes
 app.use("/api/admin/auth", adminAuthRoutes);
@@ -90,6 +91,13 @@ app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/orders", adminOrderRoutes);
 app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin", adminOperationsRoutes);
+//admin video routes
+app.use("/api/admin/video", productVideoRoutes);
+//service route 
+app.use(
+    "/uploads",
+    express.static(path.join(process.cwd(), "uploads"))
+);
 
 app.use("/api/otp", otproute);
 // auth routes

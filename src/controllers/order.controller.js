@@ -28,8 +28,10 @@ const buildPagination = (page, limit) => {
 };
 
 // Place order by customer
+
 export const createOrder = async (req, res) => {
   let session;
+
   try {
     const {
       items,
@@ -40,21 +42,38 @@ export const createOrder = async (req, res) => {
     } = req.body;
 
     if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ success: false, message: "Order items required" });
+      return res.status(400).json({
+        success: false,
+        message: "Order items required",
+      });
     }
 
     if (!["COD", "UPI", "CARD", "NETBANKING", "WALLET"].includes(paymentMethod)) {
-      return res.status(400).json({ success: false, message: "Invalid payment method" });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid payment method",
+      });
     }
 
-    if (!Number.isFinite(Number(coinUsed)) || Number(coinUsed) < 0 ||
-      !Number.isFinite(Number(walletUsed)) || Number(walletUsed) < 0) {
-      return res.status(400).json({ success: false, message: "Invalid coin or wallet amount" });
+    if (
+      !Number.isFinite(Number(coinUsed)) ||
+      Number(coinUsed) < 0 ||
+      !Number.isFinite(Number(walletUsed)) ||
+      Number(walletUsed) < 0
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid coin or wallet amount",
+      });
     }
 
     for (const item of items) {
-      if (!item.variant || !validObjectId(item.variant) ||
-        !Number.isInteger(Number(item.quantity)) || Number(item.quantity) <= 0) {
+      if (
+        !item.variant ||
+        !validObjectId(item.variant) ||
+        !Number.isInteger(Number(item.quantity)) ||
+        Number(item.quantity) <= 0
+      ) {
         return res.status(400).json({
           success: false,
           message: "Each item must have a valid variant ID and quantity greater than zero",
@@ -63,7 +82,10 @@ export const createOrder = async (req, res) => {
     }
 
     if (!shippingAddress) {
-      return res.status(400).json({ success: false, message: "Shipping address required" });
+      return res.status(400).json({
+        success: false,
+        message: "Shipping address required",
+      });
     }
 
     const usedCoins = Number(coinUsed);
@@ -82,23 +104,37 @@ export const createOrder = async (req, res) => {
           status: "active",
           superCoinBalance: { $gte: usedCoins },
         },
-        { $inc: { superCoinBalance: -usedCoins } },
-        { new: true, session }
+        {
+          $inc: { superCoinBalance: -usedCoins },
+        },
+        {
+          new: true,
+          session,
+        }
       );
 
-      if (!wallet) throw new Error("Insufficient super coins");
+      if (!wallet) {
+        throw new Error("Insufficient super coins");
+      }
     }
 
-    const variants = await ProductVariant.find({ _id: { $in: variantIds } })
+    const variants = await ProductVariant.find({
+      _id: { $in: variantIds },
+    })
       .session(session)
-      .select("variantTitle size color sku stock pricing status isActive productId sellerId")
+      .select(
+        "variantTitle size color sku stock pricing status isActive productId sellerId"
+      )
       .populate({
         path: "productId",
         select: "isdeliveryFree saleCount",
         options: { session },
       });
 
-    const variantMap = new Map(variants.map((variant) => [variant._id.toString(), variant]));
+    const variantMap = new Map(
+      variants.map((variant) => [variant._id.toString(), variant])
+    );
+
     const orderItems = [];
     const productSales = new Map();
     const variantBulkOps = [];
@@ -114,21 +150,29 @@ export const createOrder = async (req, res) => {
         throw new Error("Product or variant not found");
       }
 
-      if (!sellerId) sellerId = variant.sellerId;
+      if (!sellerId) {
+        sellerId = variant.sellerId;
+      }
 
       if (sellerId.toString() !== variant.sellerId.toString()) {
         throw new Error("Multiple shop products in one order are not allowed");
       }
 
       if (variant.status !== "approved" || variant.isActive === false) {
-        throw new Error(`${variant.variantTitle} is not available for purchase`);
+        throw new Error(
+          `${variant.variantTitle} is not available for purchase`
+        );
       }
 
       if (variant.stock < Number(item.quantity)) {
-        throw new Error(`Insufficient stock for ${variant.variantTitle} - ${variant.sku}`);
+        throw new Error(
+          `Insufficient stock for ${variant.variantTitle} - ${variant.sku}`
+        );
       }
 
-      if (!variant.productId.isdeliveryFree) hasPaidDelivery = true;
+      if (!variant.productId.isdeliveryFree) {
+        hasPaidDelivery = true;
+      }
 
       const quantity = Number(item.quantity);
       const sellingPrice = Number(variant.pricing?.sellingPrice);
@@ -142,8 +186,13 @@ export const createOrder = async (req, res) => {
 
       variantBulkOps.push({
         updateOne: {
-          filter: { _id: variant._id, stock: { $gte: quantity } },
-          update: { $inc: { stock: -quantity } },
+          filter: {
+            _id: variant._id,
+            stock: { $gte: quantity },
+          },
+          update: {
+            $inc: { stock: -quantity },
+          },
         },
       });
 
@@ -161,35 +210,63 @@ export const createOrder = async (req, res) => {
       });
 
       const productId = variant.productId._id.toString();
-      productSales.set(productId, (productSales.get(productId) || 0) + quantity);
+
+      productSales.set(
+        productId,
+        (productSales.get(productId) || 0) + quantity
+      );
     }
 
-    const seller = await sellerModal.findById(sellerId).select("_id userId").session(session);
-    if (!seller) throw new Error("Seller not found for selected products");
+    const seller = await sellerModal
+      .findById(sellerId)
+      .select("_id userId")
+      .session(session);
+
+    if (!seller) {
+      throw new Error("Seller not found for selected products");
+    }
 
     if (variantBulkOps.length) {
-      const stockResult = await ProductVariant.bulkWrite(variantBulkOps, { session });
+      const stockResult = await ProductVariant.bulkWrite(
+        variantBulkOps,
+        { session }
+      );
+
       if (stockResult.matchedCount !== variantBulkOps.length) {
         throw new Error("Stock update failed. Please try again");
       }
     }
 
     if (productSales.size) {
-      const productBulkOps = [...productSales.entries()].map(([productId, quantity]) => ({
-        updateOne: {
-          filter: { _id: productId },
-          update: { $inc: { saleCount: quantity } },
-        },
-      }));
+      const productBulkOps = [...productSales.entries()].map(
+        ([productId, quantity]) => ({
+          updateOne: {
+            filter: { _id: productId },
+            update: { $inc: { saleCount: quantity } },
+          },
+        })
+      );
+
       await Product.bulkWrite(productBulkOps, { session });
     }
 
     const deliveryCharge = hasPaidDelivery ? 50 : 0;
-    const platformCommission = Number(((totalAmount * 10) / 100).toFixed(2));
-    const sellerAmount = Number((totalAmount - platformCommission).toFixed(2));
-    const finalAmount = Number((totalAmount - usedCoins + deliveryCharge).toFixed(2));
 
-    if (finalAmount < 0) throw new Error("Coin amount cannot exceed payable order amount");
+    const platformCommission = Number(
+      ((totalAmount * 10) / 100).toFixed(2)
+    );
+
+    const sellerAmount = Number(
+      (totalAmount - platformCommission).toFixed(2)
+    );
+
+    const finalAmount = Number(
+      (totalAmount - usedCoins + deliveryCharge).toFixed(2)
+    );
+
+    if (finalAmount < 0) {
+      throw new Error("Coin amount cannot exceed payable order amount");
+    }
 
     let gatewayAmount = finalAmount;
     let walletUsedAmount = 0;
@@ -200,9 +277,15 @@ export const createOrder = async (req, res) => {
         status: "active",
       }).session(session);
 
-      if (!customerWallet) throw new Error("Wallet not found");
+      if (!customerWallet) {
+        throw new Error("Wallet not found");
+      }
 
-      walletUsedAmount = Math.min(customerWallet.availableBalance, finalAmount, requestedWalletAmount);
+      walletUsedAmount = Math.min(
+        customerWallet.availableBalance,
+        finalAmount,
+        requestedWalletAmount
+      );
 
       if (walletUsedAmount > 0) {
         const walletUpdate = await walletSystemModal.updateOne(
@@ -210,18 +293,32 @@ export const createOrder = async (req, res) => {
             _id: customerWallet._id,
             availableBalance: { $gte: walletUsedAmount },
           },
-          { $inc: { availableBalance: -walletUsedAmount } },
+          {
+            $inc: { availableBalance: -walletUsedAmount },
+          },
           { session }
         );
 
         if (walletUpdate.modifiedCount !== 1) {
           throw new Error("Wallet balance update failed. Please try again");
         }
+
         wallet = customerWallet;
       }
 
-      gatewayAmount = Number((finalAmount - walletUsedAmount).toFixed(2));
+      gatewayAmount = Number(
+        (finalAmount - walletUsedAmount).toFixed(2)
+      );
     }
+
+    // COD orders do not require an online payment gateway.
+    const isCOD = paymentMethod === "COD";
+
+    if (isCOD) {
+      gatewayAmount = 0;
+    }
+
+    const requiresOnlinePayment = !isCOD && gatewayAmount > 0;
 
     const order = new Order({
       customerId: req.user.id,
@@ -230,8 +327,15 @@ export const createOrder = async (req, res) => {
       items: orderItems,
       shippingAddress,
       paymentMethod,
-      paymentStatus: gatewayAmount > 0 ? "pending" : "paid",
-      orderStatus: gatewayAmount > 0 ? "pending" : "placed",
+
+      paymentStatus: isCOD
+        ? "pending"
+        : requiresOnlinePayment
+          ? "pending"
+          : "paid",
+
+      orderStatus: requiresOnlinePayment ? "pending" : "placed",
+
       totalAmount,
       deliveryCharge,
       coinUsed: usedCoins,
@@ -246,12 +350,13 @@ export const createOrder = async (req, res) => {
 
     let gatewayResponse = null;
 
-    if (gatewayAmount > 0) {
+    // Gateway is called only for online payments.
+    if (requiresOnlinePayment) {
       try {
-        // NOTE: This payment-provider userId is retained from your existing integration.
-        // Confirm with Finuniques before changing it.
         const paymentData = {
-          userId: new mongoose.Types.ObjectId("69dccbac89335a563c1f2552"),
+          userId: new mongoose.Types.ObjectId(
+            "69dccbac89335a563c1f2552"
+          ),
           amount: gatewayAmount,
           reference: order.orderNumber,
           email: req.user.email || "test@example.com",
@@ -266,31 +371,39 @@ export const createOrder = async (req, res) => {
             },
           }
         );
+
         gatewayResponse = gatewayAPI.data;
       } catch (error) {
-        console.error("Payment gateway error:", error.response?.data || error.message);
+        console.error(
+          "Payment gateway error:",
+          error.response?.data || error.message
+        );
+
         throw new Error("Payment gateway failed");
       }
     }
 
     if (walletUsedAmount > 0 && wallet) {
-      const updatedWallet = await walletSystemModal.findById(wallet._id)
+      const updatedWallet = await walletSystemModal
+        .findById(wallet._id)
         .select("availableBalance")
         .session(session);
 
       await WalletTransactionModal.create(
-        [{
-          walletId: wallet._id,
-          ownerId: req.user.id,
-          type: "debit",
-          reasonSource: "order_payment",
-          description: `Order payment for order no ${order.orderNumber}`,
-          amount: walletUsedAmount,
-          referenceId: order._id,
-          referenceModel: "Order",
-          status: gatewayAmount > 0 ? "pending" : "completed",
-          balanceAfter: updatedWallet?.availableBalance ?? 0,
-        }],
+        [
+          {
+            walletId: wallet._id,
+            ownerId: req.user.id,
+            type: "debit",
+            reasonSource: "order_payment",
+            description: `Order payment for order no ${order.orderNumber}`,
+            amount: walletUsedAmount,
+            referenceId: order._id,
+            referenceModel: "Order",
+            status: requiresOnlinePayment ? "pending" : "completed",
+            balanceAfter: updatedWallet?.availableBalance ?? 0,
+          },
+        ],
         { session }
       );
     }
@@ -302,16 +415,18 @@ export const createOrder = async (req, res) => {
       }).session(session);
 
       await superCoin.create(
-        [{
-          userId: req.user.id,
-          type: "debit",
-          amount: usedCoins,
-          status: gatewayAmount > 0 ? "pending" : "completed",
-          source: "order_use",
-          orderId: order._id,
-          balanceAfter: updatedCoinWallet?.superCoinBalance ?? 0,
-          description: `Order payment for order no ${order.orderNumber}`,
-        }],
+        [
+          {
+            userId: req.user.id,
+            type: "debit",
+            amount: usedCoins,
+            status: requiresOnlinePayment ? "pending" : "completed",
+            source: "order_use",
+            orderId: order._id,
+            balanceAfter: updatedCoinWallet?.superCoinBalance ?? 0,
+            description: `Order payment for order no ${order.orderNumber}`,
+          },
+        ],
         { session }
       );
     }
@@ -323,15 +438,21 @@ export const createOrder = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Order created successfully",
-      paymentRequired: gatewayAmount > 0,
+      paymentRequired: requiresOnlinePayment,
       paymentOptions: gatewayResponse,
       order,
     });
+
   } catch (error) {
     console.error("Order create error:", error);
 
-    if (session?.inTransaction()) await session.abortTransaction();
-    if (session) await session.endSession();
+    if (session?.inTransaction()) {
+      await session.abortTransaction();
+    }
+
+    if (session) {
+      await session.endSession();
+    }
 
     return res.status(500).json({
       success: false,
@@ -340,6 +461,7 @@ export const createOrder = async (req, res) => {
     });
   }
 };
+
 
 // Payment gateway callback
 export const paymentCallback = async (req, res) => {
@@ -1057,5 +1179,100 @@ export const deleteOrder = async (req, res) => {
     return res.status(200).json({ success: true, message: "Order deleted successfully" });
   } catch (error) {
     return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+
+
+
+
+export const updateOrderStatus = async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    const { orderStatus } = req.body;
+
+    const allowedStatuses = [
+      "accepted_by_seller",
+      "packed",
+      "shipped",
+      "out_for_delivery",
+      "delivered"
+    ];
+
+    if (!validObjectId(orderId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order ID"
+      });
+    }
+
+    if (!allowedStatuses.includes(orderStatus)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid order status"
+      });
+    }
+
+    if (req.user.role !== "seller" && req.user.role !== "superadmin") {
+      return res.status(403).json({
+        success: false,
+        message: "Not allowed to update order status"
+      });
+    }
+
+    const filter = { _id: orderId };
+
+    if (req.user.role === "seller") {
+      const seller = await getSellerForUser(req.user.id);
+
+      if (!seller) {
+        return res.status(404).json({
+          success: false,
+          message: "Seller profile not found"
+        });
+      }
+
+      filter.sellerId = seller._id;
+    }
+
+    const order = await Order.findOne(filter);
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: "Order not found"
+      });
+    }
+
+    const statusFlow = {
+      placed: "accepted_by_seller",
+      accepted_by_seller: "packed",
+      packed: "shipped",
+      shipped: "out_for_delivery",
+      out_for_delivery: "delivered"
+    };
+
+    if (statusFlow[order.orderStatus] !== orderStatus) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot change status from ${order.orderStatus} to ${orderStatus}`
+      });
+    }
+
+    order.orderStatus = orderStatus;
+    await order.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Order status updated successfully",
+      order
+    });
+
+  } catch (error) {
+    console.error("Update order status error:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
   }
 };

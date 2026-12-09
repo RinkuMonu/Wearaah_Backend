@@ -3,184 +3,57 @@ import Product from "../models/product.model.js";
 import ProductVariant from "../models/productVariant.model.js";
 import Wishlist from "../models/wishlist.model.js";
 import reviewModel from "../models/review.model.js";
+import Seller from "../models/roleWiseModal/seller.modal.js";
 
 /* =========================
-   ADD VARIANT (ADMIN)
-   POST /api/admin/products/:productId/variants
+   COMMON HELPERS
 ========================= */
 
 const formatCode = (value = "") =>
   value.toString().replace(/\s+/g, "").toUpperCase().slice(0, 4);
+
 const generateSKU = (product, size, color) => {
   const brandCode = "WEAR";
   const categoryCode = formatCode(product?.categoryId?.name || "GEN");
   const sizeCode = formatCode(size || "STD");
   const colorCode = formatCode(color || "DEF");
   const uniqueCode = Math.random().toString(36).substring(2, 6).toUpperCase();
+
   return `${brandCode}-${categoryCode}-${colorCode}-${sizeCode}-${uniqueCode}`;
 };
 
-// export const addVariant = async (req, res) => {
-//     try {
-//         const { productId } = req.params;
-//         if (!mongoose.Types.ObjectId.isValid(productId)) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Invalid product ID"
-//             });
-//         }
-//         let { stock, variantTitle, variantDiscription, pricing, size, color, } = req.body;
+// Product ke sellerId se actual Seller document ID nikalna
+const getActualSellerId = async (sellerId) => {
+  if (!sellerId || !mongoose.Types.ObjectId.isValid(sellerId)) {
+    return null;
+  }
 
-//         if (!variantTitle || !size || !color) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "variantTitle, size, color, cannot be empty"
-//             });
-//         }
+  // Agar sellerId already Seller document ki _id hai
+  let seller = await Seller.findById(sellerId).select("_id");
 
-//         /* ---------------- IMAGES ---------------- */
+  // Agar sellerId User ki _id hai, to Seller document find karo
+  if (!seller) {
+    seller = await Seller.findOne({ userId: sellerId }).select("_id");
+  }
 
-//         const variantImages = req.files?.map(
-//             file => `/uploads/${file.filename}`
-//         ) || [];
+  return seller?._id || null;
+};
 
-//         if (!variantImages || variantImages.length < 3) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Minimum 3 variant images are required"
-//             });
-//         }
+const isValidPricing = (pricing) => {
+  return (
+    pricing &&
+    Number(pricing.mrp) > 0 &&
+    Number(pricing.costPrice) > 0 &&
+    Number(pricing.sellingPrice) > 0 &&
+    Number(pricing.costPrice) <= Number(pricing.mrp) &&
+    Number(pricing.sellingPrice) <= Number(pricing.mrp)
+  );
+};
 
-//         /* ---------------- PARSE PRICING ---------------- */
-
-//         if (typeof pricing === "string") {
-//             try {
-//                 pricing = JSON.parse(pricing);
-//             } catch {
-//                 return res.status(400).json({
-//                     success: false,
-//                     message: "Invalid JSON format in pricing"
-//                 });
-//             }
-//         }
-
-//         if (!pricing?.mrp || !pricing?.costPrice || !pricing?.sellingPrice) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "MRP, Cost Price and Selling Price are required"
-//             });
-//         }
-//         if (pricing.costPrice && Number(pricing.costPrice) > Number(pricing.mrp)) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Cost price cannot be greater than MRP"
-//             });
-//         }
-//         if (pricing.sellingPrice > pricing.mrp) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Selling price cannot be greater than MRP"
-//             });
-//         }
-//         pricing.mrp = Number(pricing.mrp);
-//         pricing.costPrice = Number(pricing.costPrice);
-//         pricing.taxPercent = Number(pricing.taxPercent);
-//         pricing.sellingPrice = Number(pricing.sellingPrice);
-//         stock = Number(stock);
-
-//         if (pricing.mrp <= 0 || stock < 0) {
-//             return res.status(400).json({
-//                 success: false,
-//                 message: "Invalid price or stock"
-//             });
-//         }
-//         color = color.toLowerCase().trim();
-//         size = size.toUpperCase().trim();
-
-//         /* ---------------- PRODUCT CHECK ---------------- */
-
-//         const product = await Product.findOne({
-//             _id: productId,
-//             isActive: true,
-//             status: "approved"
-//         }).select("sellerId categoryId")
-//             .populate("categoryId", "name")
-//             .lean();
-
-//         if (!product) {
-//             return res.status(404).json({
-//                 success: false,
-//                 message: "Product inactive Or Under QC"
-//             });
-//         }
-
-//         if (product.sellerId.toString() !== req.user.id.toString()) {
-//             return res.status(403).json({
-//                 success: false,
-//                 message: "You are not allowed to add variants to this product"
-//             });
-//         }
-
-//         /* ---------------- DUPLICATE CHECK ---------------- */
-
-//         const existsVariant = await ProductVariant.findOne({
-//             productId,
-//             size,
-//             color
-//         }).select("sku color size").lean();
-//         if (existsVariant) {
-//             return res.status(409).json({
-//                 success: false,
-//                 message: `Variant already exists for this combination ( ${existsVariant.sku} )`,
-//                 SKU: existsVariant.sku,
-//                 color: existsVariant.color,
-//                 size: existsVariant.size
-//             });
-//         }
-
-//         /* ---------------- SKU ---------------- */
-
-//         const sku = generateSKU(product, size, color);
-
-//         /* ---------------- CREATE ---------------- */
-
-//         const variant = await ProductVariant.create({
-//             productId,
-//             sellerId: product.sellerId,
-//             status: "pending",
-//             variantTitle,
-//             variantDiscription,
-//             color,
-//             size,
-//             pricing,
-//             stock,
-//             variantImages,
-//             sku
-//         });
-//         console.log(variant)
-
-//         return res.status(201).json({
-//             success: true,
-//             message: "Variant added & sent for QC",
-//             variant
-//         });
-
-//     } catch (error) {
-//         console.log(error);
-
-//         if (error.code === 11000) {
-//             return res.status(409).json({
-//                 success: false,
-//                 message: error.message
-//             });
-//         }
-
-//         return res.status(500).json({
-//             success: false,
-//             message: error.message || "Failed to add variant"
-//         });
-//     }
-// };
+/* =========================
+   ADD VARIANT
+   POST /api/variant/admin/products/:productId/variants
+========================= */
 
 export const addVariant = async (req, res) => {
   try {
@@ -193,74 +66,103 @@ export const addVariant = async (req, res) => {
       });
     }
 
-    let { variantTitle, variantDiscription, pricing, size, sizes, color } =
-      req.body;
+    let {
+      variantTitle,
+      variantDiscription,
+      pricing,
+      size,
+      sizes,
+      color,
+      stock,
+    } = req.body;
 
     if (typeof sizes === "string") {
       try {
         sizes = JSON.parse(sizes);
-      } catch (err) {
+      } catch {
         return res.status(400).json({
           success: false,
           message: "Invalid sizes format",
         });
       }
     }
-    // console.log(req.body)
 
     const isMultiSize = Array.isArray(sizes) && sizes.length > 0;
 
     if (!variantTitle || (!size && !isMultiSize) || !color) {
       return res.status(400).json({
         success: false,
-        message: "variantTitle, size/sizes, color cannot be empty",
+        message: "variantTitle, size/sizes and color are required",
       });
     }
-
-    /* ---------------- IMAGES ---------------- */
 
     const variantImages =
       req.files?.map((file) => `/uploads/${file.filename}`) || [];
 
-    if (!variantImages || variantImages.length < 3) {
+    if (variantImages.length < 3) {
       return res.status(400).json({
         success: false,
         message: "Minimum 3 variant images are required",
       });
     }
 
-    /* ================= MULTI SIZE FLOW ================= */
-    let product;
+    const product = await Product.findOne({
+      _id: productId,
+      isActive: true,
+      status: "approved",
+    })
+      .select("sellerId categoryId")
+      .populate("categoryId", "name")
+      .lean();
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product inactive or under QC",
+      });
+    }
+
+    // Seller ownership check
+    const productSellerId = product.sellerId?.toString();
+    const loggedInUserId = req.user.id.toString();
+
+    const productSeller = await Seller.findOne({
+      $or: [
+        { _id: productSellerId },
+        { userId: productSellerId },
+      ],
+    }).select("_id userId");
+
+    if (
+      productSeller &&
+      productSeller.userId.toString() !== loggedInUserId &&
+      productSeller._id.toString() !== loggedInUserId &&
+      req.user.role !== "superadmin"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not allowed to add variants to this product",
+      });
+    }
+
+    const actualSellerId = await getActualSellerId(product.sellerId);
+
+    if (!actualSellerId) {
+      return res.status(404).json({
+        success: false,
+        message: "Seller not found for this product",
+      });
+    }
+
+    color = color.toLowerCase().trim();
+
+    const variantsToCreate = [];
+
+    // Multi-size variant creation
     if (isMultiSize) {
-      product = await Product.findOne({
-        _id: productId,
-        isActive: true,
-        status: "approved",
-      })
-        .select(" sellerId categoryId")
-        .populate("categoryId", "name")
-        .lean();
+      for (const item of sizes) {
+        const sizeVal = item.size?.toUpperCase().trim();
 
-      if (!product) {
-        return res.status(404).json({
-          success: false,
-          message: "Product inactive Or Under QC",
-        });
-      }
-
-      if (product.sellerId.toString() !== req.user.id.toString()) {
-        return res.status(403).json({
-          success: false,
-          message: "You are not allowed to add variants to this product",
-        });
-      }
-
-      color = color.toLowerCase().trim();
-
-      const variantsToCreate = [];
-
-      for (let item of sizes) {
-        let sizeVal = item.size ? item.size.toUpperCase().trim() : null;
         if (!sizeVal) continue;
 
         let itemPricing = item.pricing;
@@ -273,24 +175,11 @@ export const addVariant = async (req, res) => {
           }
         }
 
-        if (
-          !itemPricing?.mrp ||
-          !itemPricing?.costPrice ||
-          !itemPricing?.sellingPrice
-        )
-          continue;
+        if (!isValidPricing(itemPricing)) continue;
 
-        if (Number(itemPricing.costPrice) > Number(itemPricing.mrp)) continue;
-        if (Number(itemPricing.sellingPrice) > Number(itemPricing.mrp))
-          continue;
+        const itemStock = Number(item.stock ?? 0);
 
-        itemPricing.mrp = Number(itemPricing.mrp);
-        itemPricing.costPrice = Number(itemPricing.costPrice);
-        itemPricing.taxPercent = Number(itemPricing.taxPercent || 0);
-        itemPricing.sellingPrice = Number(itemPricing.sellingPrice);
-
-        let itemStock = Number(item.stock);
-        if (itemStock < 0) continue;
+        if (!Number.isFinite(itemStock) || itemStock < 0) continue;
 
         const existsVariant = await ProductVariant.findOne({
           productId,
@@ -300,11 +189,16 @@ export const addVariant = async (req, res) => {
 
         if (existsVariant) continue;
 
-        const sku = generateSKU(product, sizeVal, color);
+        itemPricing = {
+          mrp: Number(itemPricing.mrp),
+          costPrice: Number(itemPricing.costPrice),
+          sellingPrice: Number(itemPricing.sellingPrice),
+          taxPercent: Number(itemPricing.taxPercent || 0),
+        };
 
         variantsToCreate.push({
           productId,
-          sellerId: product.sellerId,
+          sellerId: actualSellerId,
           status: "pending",
           variantTitle,
           variantDiscription,
@@ -313,44 +207,105 @@ export const addVariant = async (req, res) => {
           pricing: itemPricing,
           stock: itemStock,
           variantImages,
-          sku,
+          sku: generateSKU(product, sizeVal, color),
+        });
+      }
+    } else {
+      // Single-size variant creation
+      size = size.toUpperCase().trim();
+
+      if (typeof pricing === "string") {
+        try {
+          pricing = JSON.parse(pricing);
+        } catch {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid pricing JSON",
+          });
+        }
+      }
+
+      if (!isValidPricing(pricing)) {
+        return res.status(400).json({
+          success: false,
+          message: "Valid MRP, Cost Price and Selling Price are required",
         });
       }
 
-      if (variantsToCreate.length === 0) {
+      stock = Number(stock ?? 0);
+
+      if (!Number.isFinite(stock) || stock < 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid stock value",
+        });
+      }
+
+      const existsVariant = await ProductVariant.findOne({
+        productId,
+        size,
+        color,
+      });
+
+      if (existsVariant) {
         return res.status(409).json({
           success: false,
-          message: "All variants already exist or invalid data",
+          message: "Variant already exists for this size and color",
         });
       }
 
-      const createdVariants = await ProductVariant.insertMany(variantsToCreate);
-      product.isNewVariantAdd = true;
-      const sizesToAdd = variantsToCreate.map((v) => v.size);
-      const colorToAdd = color;
-
-      await Product.findByIdAndUpdate(productId, {
-        $addToSet: {
-          sizeValue: { $each: sizesToAdd },
-          colorValue: colorToAdd,
+      variantsToCreate.push({
+        productId,
+        sellerId: actualSellerId,
+        status: "pending",
+        variantTitle,
+        variantDiscription,
+        color,
+        size,
+        pricing: {
+          mrp: Number(pricing.mrp),
+          costPrice: Number(pricing.costPrice),
+          sellingPrice: Number(pricing.sellingPrice),
+          taxPercent: Number(pricing.taxPercent || 0),
         },
-        $set: {
-          isNewVariantAdd: true,
-        },
-      });
-      return res.status(201).json({
-        success: true,
-        message: "Variants added successfully",
-        variants: createdVariants,
+        stock,
+        variantImages,
+        sku: generateSKU(product, size, color),
       });
     }
+
+    if (variantsToCreate.length === 0) {
+      return res.status(409).json({
+        success: false,
+        message: "All variants already exist or supplied data is invalid",
+      });
+    }
+
+    const createdVariants = await ProductVariant.insertMany(variantsToCreate);
+
+    await Product.findByIdAndUpdate(productId, {
+      $addToSet: {
+        sizeValue: { $each: variantsToCreate.map((v) => v.size) },
+        colorValue: color,
+      },
+      $set: {
+        isNewVariantAdd: true,
+      },
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Variant(s) added successfully and sent for QC",
+      count: createdVariants.length,
+      variants: createdVariants,
+    });
   } catch (error) {
-    console.log(error);
+    console.error("Add variant error:", error);
 
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
-        message: error.message,
+        message: "Variant already exists",
       });
     }
 
@@ -362,9 +317,10 @@ export const addVariant = async (req, res) => {
 };
 
 /* =========================
-   UPDATE VARIANT (ADMIN)
-   PUT /api/admin/variants/:id
+   UPDATE VARIANT
+   PUT /api/variant/admin/variants/:id
 ========================= */
+
 export const updateVariant = async (req, res) => {
   try {
     const { id } = req.params;
@@ -372,12 +328,18 @@ export const updateVariant = async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid variant id",
+        message: "Invalid variant ID",
       });
     }
 
-    let { variantTitle, variantDiscription, pricing, size, color, stock } =
-      req.body;
+    let {
+      variantTitle,
+      variantDiscription,
+      pricing,
+      size,
+      color,
+      stock,
+    } = req.body;
 
     const variant = await ProductVariant.findById(id);
 
@@ -388,30 +350,19 @@ export const updateVariant = async (req, res) => {
       });
     }
 
-    console.log("variant.sellerId:", variant.sellerId.toString());
-    console.log("req.user.id:", req.user.id.toString());
+    let variantImages = variant.variantImages || [];
 
-    // if (variant.sellerId.toString() !== req.user.id.toString()) {
-    //   return res.status(403).json({
-    //     success: false,
-    //     message: "You are not allowed to update this variant",
-    //   });
-    // }
-
-
-    // let variantImages = variant.variantImages;
-
-    // if (req.files?.length) {
-    //   variantImages = req.files.map((file) => `/uploads/${file.filename}`);
-    // }
-
-    let variantImages = [];
-
-    // ✅ existing images (jo user ne delete nahi ki)
     if (req.body.existingImages) {
       try {
         variantImages = JSON.parse(req.body.existingImages);
-      } catch (err) {
+
+        if (!Array.isArray(variantImages)) {
+          return res.status(400).json({
+            success: false,
+            message: "existingImages must be an array",
+          });
+        }
+      } catch {
         return res.status(400).json({
           success: false,
           message: "Invalid existingImages format",
@@ -419,8 +370,7 @@ export const updateVariant = async (req, res) => {
       }
     }
 
-    // ✅ new images add karo
-    if (req.files && req.files.length > 0) {
+    if (req.files?.length) {
       const newImages = req.files.map(
         (file) => `/uploads/${file.filename}`
       );
@@ -428,49 +378,42 @@ export const updateVariant = async (req, res) => {
       variantImages = [...variantImages, ...newImages];
     }
 
-    // ✅ fallback (agar kuch bhi nahi aaya)
-    if (variantImages.length === 0) {
-      variantImages = variant.variantImages;
-    }
-
-    /* -------- PARSE PRICING -------- */
-
     if (typeof pricing === "string") {
-      pricing = JSON.parse(pricing);
+      try {
+        pricing = JSON.parse(pricing);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid pricing JSON",
+        });
+      }
     }
 
-    if (!pricing?.mrp || !pricing?.costPrice || !pricing?.sellingPrice) {
+    if (!isValidPricing(pricing)) {
       return res.status(400).json({
         success: false,
-        message: "MRP, Cost Price and Selling Price required",
+        message: "Valid MRP, Cost Price and Selling Price are required",
       });
     }
 
-    pricing.mrp = Number(pricing.mrp);
-    pricing.costPrice = Number(pricing.costPrice);
-    pricing.sellingPrice = Number(pricing.sellingPrice);
-    pricing.taxPercent = Number(pricing.taxPercent);
+    pricing = {
+      mrp: Number(pricing.mrp),
+      costPrice: Number(pricing.costPrice),
+      sellingPrice: Number(pricing.sellingPrice),
+      taxPercent: Number(pricing.taxPercent || 0),
+    };
 
     stock = Number(stock);
 
-    if (pricing.costPrice > pricing.mrp) {
+    if (!Number.isFinite(stock) || stock < 0) {
       return res.status(400).json({
         success: false,
-        message: "Cost price cannot be greater than MRP",
-      });
-    }
-
-    if (pricing.sellingPrice > pricing.mrp) {
-      return res.status(400).json({
-        success: false,
-        message: "Selling price cannot be greater than MRP",
+        message: "Invalid stock value",
       });
     }
 
     color = color.toLowerCase().trim();
     size = size.toUpperCase().trim();
-
-    /* -------- DUPLICATE CHECK -------- */
 
     const duplicate = await ProductVariant.findOne({
       _id: { $ne: id },
@@ -482,17 +425,14 @@ export const updateVariant = async (req, res) => {
     if (duplicate) {
       return res.status(409).json({
         success: false,
-        message: "Variant already exists for this size & color",
+        message: "Variant already exists for this size and color",
       });
     }
 
-    /* -------- IMAGES -------- */
-
-    /* -------- CHECK CHANGES -------- */
     const isImagesChanged = req.files?.length > 0;
 
     const isOnlyStockUpdate =
-      Number(stock) !== variant.stock &&
+      stock !== variant.stock &&
       pricing.mrp === variant.pricing.mrp &&
       pricing.costPrice === variant.pricing.costPrice &&
       pricing.sellingPrice === variant.pricing.sellingPrice &&
@@ -512,34 +452,99 @@ export const updateVariant = async (req, res) => {
         variantImages,
         ...(isOnlyStockUpdate ? {} : { status: "pending" }),
       },
-      { new: true, runValidators: true },
+      {
+        new: true,
+        runValidators: true,
+      }
     );
+
     if (isImagesChanged) {
-      await Product.findByIdAndUpdate(
-        { _id: variant.productId },
-        { isNewVariantAdd: true },
-        { new: true },
-      );
+      await Product.findByIdAndUpdate(variant.productId, {
+        isNewVariantAdd: true,
+      });
     }
-    return res.json({
+
+    return res.status(200).json({
       success: true,
       message: isOnlyStockUpdate
         ? "Stock updated successfully"
-        : "Variant updated & sent for QC",
+        : "Variant updated and sent for QC",
       variant: updatedVariant,
     });
   } catch (error) {
-    console.error(error);
+    console.error("Update variant error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Failed to update variant",
+      message: error.message || "Failed to update variant",
     });
   }
 };
 
-/// update only Stock/ bulk stock using bulkwrite
-/// update only Stock/ bulk stock using bulkwrite
+/* =========================
+   UPDATE VARIANT SELLER
+   PATCH /api/variant/admin/variants/:id/seller
+   SUPER ADMIN ONLY
+========================= */
+
+export const updateVariantSeller = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { sellerId } = req.body;
+
+    if (
+      !mongoose.Types.ObjectId.isValid(id) ||
+      !mongoose.Types.ObjectId.isValid(sellerId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid variant ID and sellerId are required",
+      });
+    }
+
+    const seller = await Seller.findById(sellerId).select("_id");
+
+    if (!seller) {
+      return res.status(404).json({
+        success: false,
+        message: "Seller not found",
+      });
+    }
+
+    const variant = await ProductVariant.findByIdAndUpdate(
+      id,
+      { sellerId: seller._id },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+    if (!variant) {
+      return res.status(404).json({
+        success: false,
+        message: "Variant not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Variant seller updated successfully",
+      variant,
+    });
+  } catch (error) {
+    console.error("Update variant seller error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update variant seller",
+    });
+  }
+};
+
+/* =========================
+   UPDATE SINGLE / BULK STOCK
+========================= */
 
 export const updateVariantStock = async (req, res) => {
   try {
@@ -554,17 +559,17 @@ export const updateVariantStock = async (req, res) => {
 
     const bulkOps = [];
 
-    for (let item of variants) {
+    for (const item of variants) {
       if (!mongoose.Types.ObjectId.isValid(item.id)) continue;
 
       const newStock = Number(item.stock);
 
-      if (isNaN(newStock) || newStock < 0) continue;
+      if (!Number.isFinite(newStock) || newStock < 0) continue;
 
       bulkOps.push({
         updateOne: {
           filter: { _id: item.id },
-          update: { stock: newStock },
+          update: { $set: { stock: newStock } },
         },
       });
     }
@@ -583,61 +588,69 @@ export const updateVariantStock = async (req, res) => {
       message: "Stock updated successfully",
     });
   } catch (error) {
-    console.error(error);
+    console.error("Update stock error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to update stock",
     });
   }
 };
+
 /* =========================
    GET VARIANTS BY PRODUCT
-   GET /api/products/:productId/variants
 ========================= */
+
 export const getVariantsByProduct = async (req, res) => {
   try {
     const userId = req.user?.id;
-    const roletoken = req.user?.role;
-    const role = ["seller", "superadmin"];
-    let filter = {
+    const role = req.user?.role;
+
+    const filter = {
       productId: req.params.productId,
       isActive: true,
     };
-    if (!role.includes(roletoken)) {
+
+    if (!["seller", "superadmin"].includes(role)) {
       filter.status = "approved";
     }
-    const selectFields = role.includes(roletoken)
+
+    const selectFields = ["seller", "superadmin"].includes(role)
       ? ""
       : "-pricing.costPrice";
 
-    const variants = await ProductVariant.find(
-      filter
-    ).populate("productId").select(selectFields).sort({ price: 1 }).lean();
+    const variants = await ProductVariant.find(filter)
+      .populate("productId")
+      .select(selectFields)
+      .sort({ createdAt: -1 })
+      .lean();
 
-    const variantIds = variants.map(v => v._id);
+    const variantIds = variants.map((v) => v._id);
 
     const reviews = await reviewModel.aggregate([
       {
         $match: {
-          variantId: { $in: variantIds }
-        }
+          variantId: { $in: variantIds },
+        },
       },
       {
         $group: {
           _id: "$variantId",
           avgRating: { $avg: "$rating" },
-          totalReviews: { $sum: 1 }
-        }
-      }
+          totalReviews: { $sum: 1 },
+        },
+      },
     ]);
+
     const reviewMap = {};
 
-    reviews.forEach(r => {
+    reviews.forEach((r) => {
       reviewMap[r._id.toString()] = {
         avgRating: Number(r.avgRating.toFixed(1)),
-        totalReviews: r.totalReviews
+        totalReviews: r.totalReviews,
       };
     });
+
     let wishSet = new Set();
 
     if (userId) {
@@ -646,40 +659,49 @@ export const getVariantsByProduct = async (req, res) => {
         .lean();
 
       wishSet = new Set(
-        wishlist.map(w => w.variantId.toString())
+        wishlist.map((w) => w.variantId.toString())
       );
     }
 
-    const updatedVariants = variants.map(v => ({
+    const updatedVariants = variants.map((v) => ({
       ...v,
       isWishlisted: wishSet.has(v._id.toString()),
       rating: reviewMap[v._id.toString()]?.avgRating || 0,
-      totalReviews: reviewMap[v._id.toString()]?.totalReviews || 0
-
+      totalReviews: reviewMap[v._id.toString()]?.totalReviews || 0,
     }));
 
     return res.status(200).json({
       success: true,
       count: updatedVariants.length,
-      variants: updatedVariants
+      variants: updatedVariants,
     });
   } catch (error) {
+    console.error("Get variants error:", error);
+
     return res.status(500).json({
       success: false,
-      message: "Failed to fetch variants"
+      message: "Failed to fetch variants",
+      error: error.message,
     });
   }
 };
 
 /* =========================
    GET SINGLE VARIANT
-   GET /api/variant/:id
 ========================= */
+
 export const getVariantById = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid variant ID",
+      });
+    }
+
     const variant = await ProductVariant.findById(req.params.id).populate(
       "productId",
-      "name productImage",
+      "name productImage"
     );
 
     if (!variant || !variant.isActive) {
@@ -694,6 +716,8 @@ export const getVariantById = async (req, res) => {
       variant,
     });
   } catch (error) {
+    console.error("Get variant error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to fetch variant",
@@ -702,9 +726,9 @@ export const getVariantById = async (req, res) => {
 };
 
 /* =========================
-   GET ALL VARIANTS (ADMIN)
-   GET /api/admin/variants
+   GET ALL VARIANTS
 ========================= */
+
 export const getAllVariants = async (req, res) => {
   try {
     const {
@@ -721,13 +745,26 @@ export const getAllVariants = async (req, res) => {
       status,
     } = req.query;
 
+    const currentPage = Math.max(Number(page) || 1, 1);
+    const pageLimit = Math.max(Number(limit) || 10, 1);
+
     const query = {};
     const userId = req.user?.id;
     const role = req.user?.role;
+
     if (role === "seller") {
-      query.sellerId = userId;
+      const seller = await Seller.findOne({ userId }).select("_id");
+
+      if (!seller) {
+        return res.status(404).json({
+          success: false,
+          message: "Seller profile not found",
+        });
+      }
+
+      query.sellerId = seller._id;
     }
-    /* ---------------- SEARCH ---------------- */
+
     if (search) {
       query.$or = [
         { variantTitle: { $regex: search, $options: "i" } },
@@ -736,22 +773,26 @@ export const getAllVariants = async (req, res) => {
       ];
     }
 
-    /* ---------------- FILTERS ---------------- */
     if (color) query.color = color.toLowerCase();
     if (size) query.size = size.toUpperCase();
     if (status) query.status = status.toLowerCase();
 
     if (minPrice || maxPrice) {
       query["pricing.sellingPrice"] = {};
-      if (minPrice) query["pricing.sellingPrice"].$gte = Number(minPrice);
-      if (maxPrice) query["pricing.sellingPrice"].$lte = Number(maxPrice);
+
+      if (minPrice) {
+        query["pricing.sellingPrice"].$gte = Number(minPrice);
+      }
+
+      if (maxPrice) {
+        query["pricing.sellingPrice"].$lte = Number(maxPrice);
+      }
     }
 
     if (lowStock === "true") {
       query.stock = { $lte: 5 };
     }
 
-    /* ---------------- SORT ---------------- */
     let sortOption = { createdAt: -1 };
 
     switch (sort) {
@@ -767,14 +808,11 @@ export const getAllVariants = async (req, res) => {
       case "price_desc":
         sortOption = { "pricing.sellingPrice": -1 };
         break;
-      case "newest":
-        sortOption = { createdAt: -1 };
-        break;
       default:
         sortOption = { createdAt: -1 };
     }
 
-    const skip = (page - 1) * limit;
+    const skip = (currentPage - 1) * pageLimit;
 
     const [variantsRaw, total] = await Promise.all([
       ProductVariant.find(query)
@@ -782,43 +820,46 @@ export const getAllVariants = async (req, res) => {
           path: "productId",
           match: {
             ...(category && { subCategoryId: category }),
-            ...(role === "seller" && { sellerId: userId })
+            ...(role === "seller" && {
+              sellerId: query.sellerId,
+            }),
           },
           select: "name category",
         })
         .sort(sortOption)
         .skip(skip)
-        .limit(Number(limit))
+        .limit(pageLimit)
         .lean(),
 
       ProductVariant.countDocuments(query),
     ]);
 
     const variants = variantsRaw.filter((v) => v.productId !== null);
-    const totalVariants = await ProductVariant.countDocuments();
-    const inStock = await ProductVariant.countDocuments({
-      stock: { $gt: 5 },
-    });
 
-    const lowStockCount = await ProductVariant.countDocuments({
-      stock: { $gt: 0, $lte: 5 },
-    });
-
-    const outOfStock = await ProductVariant.countDocuments({
-      stock: 0,
-    });
-
-    const pendingQC = await ProductVariant.countDocuments({
-      status: "pending",
-      isActive: true,
-    });
+    const [
+      totalVariants,
+      inStock,
+      lowStockCount,
+      outOfStock,
+      pendingQC,
+    ] = await Promise.all([
+      ProductVariant.countDocuments(),
+      ProductVariant.countDocuments({ stock: { $gt: 5 } }),
+      ProductVariant.countDocuments({ stock: { $gt: 0, $lte: 5 } }),
+      ProductVariant.countDocuments({ stock: 0 }),
+      ProductVariant.countDocuments({
+        status: "pending",
+        isActive: true,
+      }),
+    ]);
 
     return res.status(200).json({
       success: true,
-      page: Number(page),
-      limit: Number(limit),
+      page: currentPage,
+      limit: pageLimit,
       totalVariants: variants.length,
-      totalPages: Math.ceil(total / limit),
+      total,
+      totalPages: Math.ceil(total / pageLimit),
       variants,
       stats: {
         total: totalVariants,
@@ -829,40 +870,8 @@ export const getAllVariants = async (req, res) => {
       },
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "Failed to fetch variants",
-      error: error.message,
-    });
-  }
-};
+    console.error("Get all variants error:", error);
 
-export const getAllQcVariants = async (req, res) => {
-  try {
-    const { productId } = req.params;
-    console.log("Fetching QC variants for product:", productId);
-
-    // 🔥 Fetch pending variants for this product
-    const variants = await ProductVariant.find({
-      productId,
-      status: "pending",
-    }).lean();
-
-    // 🔴 If no variants found
-    if (!variants.length) {
-      return res.status(404).json({
-        success: false,
-        message: "No QC variants found for this product",
-      });
-    }
-
-    return res.json({
-      success: true,
-      count: variants.length,
-      variants,
-    });
-  } catch (error) {
-    console.error(error);
     return res.status(500).json({
       success: false,
       message: "Failed to fetch variants",
@@ -872,9 +881,53 @@ export const getAllQcVariants = async (req, res) => {
 };
 
 /* =========================
-   DELETE VARIANT (SOFT)
-   DELETE /api/admin/variants/:id
+   GET QC VARIANTS
 ========================= */
+
+export const getAllQcVariants = async (req, res) => {
+  try {
+    const { productId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(productId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID",
+      });
+    }
+
+    const variants = await ProductVariant.find({
+      productId,
+      status: "pending",
+      isActive: true,
+    }).lean();
+
+    if (!variants.length) {
+      return res.status(404).json({
+        success: false,
+        message: "No QC variants found for this product",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      count: variants.length,
+      variants,
+    });
+  } catch (error) {
+    console.error("Get QC variants error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch QC variants",
+      error: error.message,
+    });
+  }
+};
+
+/* =========================
+   UPDATE VARIANT STATUS BY ADMIN
+========================= */
+
 export const updateVariantStatusByAdmin = async (req, res) => {
   try {
     const { status, qcNote = "" } = req.body;
@@ -898,7 +951,7 @@ export const updateVariantStatusByAdmin = async (req, res) => {
     if (variant.status !== "pending") {
       return res.status(400).json({
         success: false,
-        message: "Review already completed for this variant.",
+        message: "Review already completed for this variant",
       });
     }
 
@@ -913,27 +966,24 @@ export const updateVariantStatusByAdmin = async (req, res) => {
     variant.qcActionBy = req.user.id;
     variant.qcAt = new Date();
     variant.qcNote = status === "rejected" ? qcNote : "";
-    // variant.isActive = status === "approved";
+
     if (status === "approved") {
-      // ✅ check if any pending variants still exist
       const pendingVariants = await ProductVariant.countDocuments({
         productId: variant.productId,
         status: "pending",
         _id: { $ne: variant._id },
       });
 
-      // ✅ if NO pending variants → update product
       if (pendingVariants === 0) {
-        await Product.findByIdAndUpdate(
-          variant.productId,
-          { isNewVariantAdd: false },
-          { new: true },
-        );
+        await Product.findByIdAndUpdate(variant.productId, {
+          isNewVariantAdd: false,
+        });
       }
     }
+
     await variant.save();
 
-    return res.json({
+    return res.status(200).json({
       success: true,
       message:
         status === "approved"
@@ -942,23 +992,26 @@ export const updateVariantStatusByAdmin = async (req, res) => {
       variant,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Update variant status error:", error);
+
+    return res.status(500).json({
       success: false,
       message: "Failed to update variant status",
+      error: error.message,
     });
   }
 };
 
 /* =========================
    DELETE VARIANT (SOFT)
-   DELETE /api/admin/variants/:id
 ========================= */
+
 export const deleteVariant = async (req, res) => {
   try {
     const variant = await ProductVariant.findByIdAndUpdate(
       req.params.id,
       { isActive: false },
-      { new: true },
+      { new: true }
     );
 
     if (!variant) {
@@ -973,65 +1026,104 @@ export const deleteVariant = async (req, res) => {
       message: "Variant deleted successfully",
     });
   } catch (error) {
+    console.error("Delete variant error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to delete variant",
+      error: error.message,
     });
   }
 };
 
-
-
-
-// global search
+/* =========================
+   GLOBAL SEARCH
+========================= */
 
 export const globalSearch = async (req, res) => {
-  const { q } = req.query;
+  try {
+    const { q = "" } = req.query;
 
-  const products = await Product.find({
-    $or: [
-      { name: { $regex: q, $options: "i" } },
-      { keywords: { $elemMatch: { $regex: q, $options: "i" } } }
-    ]
-  }).select("name keywords").limit(10);
+    if (!q.trim()) {
+      return res.status(200).json({
+        success: true,
+        data: [],
+      });
+    }
 
-  res.json({
-    success: true,
-    data: products
-  });
+    const products = await Product.find({
+      $or: [
+        { name: { $regex: q, $options: "i" } },
+        { keywords: { $elemMatch: { $regex: q, $options: "i" } } },
+      ],
+    })
+      .select("name keywords")
+      .limit(10);
+
+    return res.status(200).json({
+      success: true,
+      data: products,
+    });
+  } catch (error) {
+    console.error("Global search error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Global search failed",
+    });
+  }
 };
 
+/* =========================
+   AUTO SUGGEST
+========================= */
 
 export const autoSuggest = async (req, res) => {
-  const { q } = req.query;
+  try {
+    const { q = "" } = req.query;
 
-  const products = await Product.find({
-    $or: [
-      { keywords: { $elemMatch: { $regex: { q }, $options: "i" } } },
-      { name: { $regex: q, $options: "i" } },
-    ]
-  })
-    .select("name keywords")
-    .limit(6);
-
-  let suggestions = [];
-
-  products.forEach(p => {
-    const matchedKeywords = (p.keywords || []).filter(k =>
-      k.toLowerCase().includes(q.toLowerCase())
-    );
-
-    suggestions.push(...matchedKeywords);
-
-    if (p.name.toLowerCase().includes(q.toLowerCase())) {
-      suggestions.push(p.name);
+    if (!q.trim()) {
+      return res.status(200).json({
+        success: true,
+        data: [],
+      });
     }
-  });
 
-  const unique = [...new Set(suggestions)].slice(0, 6);
+    const products = await Product.find({
+      $or: [
+        { keywords: { $elemMatch: { $regex: q, $options: "i" } } },
+        { name: { $regex: q, $options: "i" } },
+      ],
+    })
+      .select("name keywords")
+      .limit(6);
 
-  return res.json({
-    success: true,
-    data: unique
-  });
+    const suggestions = [];
+
+    products.forEach((product) => {
+      const matchedKeywords = (product.keywords || []).filter((keyword) =>
+        keyword.toLowerCase().includes(q.toLowerCase())
+      );
+
+      suggestions.push(...matchedKeywords);
+
+      if (product.name?.toLowerCase().includes(q.toLowerCase())) {
+        suggestions.push(product.name);
+      }
+    });
+
+    const unique = [...new Set(suggestions)].slice(0, 6);
+
+    return res.status(200).json({
+      success: true,
+      data: unique,
+    });
+  } catch (error) {
+    console.error("Auto suggest error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Auto suggest failed",
+    });
+  }
 };

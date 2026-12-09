@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { deleteLocalFile } from "../config/multer.js";
 import Category from "../models/category.model.js";
+import Product from "../models/product.model.js";
 
 export const quickCreateCategory = async (req, res) => {
     try {
@@ -184,6 +185,22 @@ export const getCategories = async (req, res) => {
             .select("name slug description showOnHome isActive displayOrder smallimage bannerimage createdAt gender")
             .lean();
 
+        const categoryIds = categories.map((c) => c._id);
+        const counts = categoryIds.length
+            ? await Product.aggregate([
+                  { $match: { categoryId: { $in: categoryIds } } },
+                  { $group: { _id: "$categoryId", count: { $sum: 1 } } },
+              ])
+            : [];
+        const countMap = Object.fromEntries(
+            counts.map((item) => [String(item._id), item.count])
+        );
+
+        const enrichedCategories = categories.map((cat) => ({
+            ...cat,
+            productCount: countMap[String(cat._id)] || 0,
+        }));
+
         const total = await Category.countDocuments(filter);
 
         return res.status(200).json({
@@ -191,7 +208,7 @@ export const getCategories = async (req, res) => {
             total,
             page: Number(page),
             limit: Number(limit),
-            categories
+            categories: enrichedCategories
         });
 
     } catch (error) {

@@ -5,6 +5,7 @@ import SubCategory from "../models/subcategory.modal.js";
 import brandModal from "../models/brand.modal.js";
 import slugify from "slugify";
 import mongoose from "mongoose";
+import sellerModal from "../models/roleWiseModal/seller.modal.js";
 
 const generateProductSlug = async (name, productId = null) => {
   const baseSlug = slugify(name, {
@@ -29,6 +30,23 @@ const generateProductSlug = async (name, productId = null) => {
 
   return slug;
 };
+const extractProductId = (source = {}) =>
+  String(source?.id || source?._id || source?.productId || "").trim();
+
+const applyProductIdFilter = (query, productMatch, res) => {
+  const requestedId = extractProductId(query);
+  if (!requestedId) return true;
+  if (!mongoose.isValidObjectId(requestedId)) {
+    res.status(400).json({
+      success: false,
+      message: "Invalid product ID",
+    });
+    return false;
+  }
+  productMatch._id = new mongoose.Types.ObjectId(requestedId);
+  return true;
+};
+
 const HEX_COLOR_REGEX = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
 
 function resolveColorVariantsPayload(rawColorVariants, files = [], requireImagePerColor = false) {
@@ -162,6 +180,8 @@ export const createProduct = async (req, res) => {
       isTopRated,
       isTrending,
       isBestSelling,
+      isTopCategory,
+      isFiftyPercentDiscount,
       colorVariants: rawColorVariants,
     } = req.body;
 
@@ -360,6 +380,8 @@ export const createProduct = async (req, res) => {
       isTopRated: toBool(isTopRated, false),
       isTrending: toBool(isTrending, false),
       isBestSelling: toBool(isBestSelling, false),
+      isTopCategory: toBool(isTopCategory, false),
+      isFiftyPercentDiscount: toBool(isFiftyPercentDiscount, false),
     });
 
     const resolvedSellingPrice = Number(sellingPrice ?? price ?? 0);
@@ -494,6 +516,8 @@ export const getProducts = async (req, res) => {
       isTrending,
       isBestSelling,
       isTopRated,
+      isTopCategory,
+      isFiftyPercentDiscount,
     } = req.query;
     const { id, role } = req.user;
 
@@ -509,6 +533,8 @@ export const getProducts = async (req, res) => {
     /* ---------------- PRODUCT MATCH ---------------- */
 
     const productMatch = {};
+    if (!applyProductIdFilter(req.query, productMatch, res)) return;
+
     if (role === "seller") {
       productMatch.sellerId = new mongoose.Types.ObjectId(id);
     }
@@ -535,6 +561,8 @@ export const getProducts = async (req, res) => {
     if (isTrending === "true") productMatch.isTrending = true;
     if (isBestSelling === "true") productMatch.isBestSelling = true;
     if (isTopRated === "true") productMatch.isTopRated = true;
+    if (isTopCategory === "true") productMatch.isTopCategory = true;
+    if (isFiftyPercentDiscount === "true") productMatch.isFiftyPercentDiscount = true;
 
     /* ---------------- VARIANT MATCH ---------------- */
 
@@ -668,6 +696,7 @@ export const getProducts = async (req, res) => {
           name: 1,
           slug: 1,
           productImage: 1,
+          productVideo: 1,
           colorVariants: 1,
           colorValue: 1,
           brandId: 1,
@@ -690,6 +719,8 @@ export const getProducts = async (req, res) => {
           isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
+          isTopCategory: 1,
+          isFiftyPercentDiscount: 1,
           collectionId: 1,
           collectionName: 1,
           returnPolicyDays: 1,
@@ -771,8 +802,13 @@ export const getProductsForWeb = async (req, res) => {
       isBestSelling,
       isTopRated,
       isNewArrival,
+      isTopCategory,
+      isFiftyPercentDiscount,
     } = req.query;
     const skipKeys = [
+      "id",
+      "_id",
+      "productId",
       "search",
       "category",
       "subCategory",
@@ -790,6 +826,8 @@ export const getProductsForWeb = async (req, res) => {
       "isBestSelling",
       "isTopRated",
       "isNewArrival",
+      "isTopCategory",
+      "isFiftyPercentDiscount",
     ];
 
     const pageNumber = Math.max(1, Math.floor(Number(page)) || 1);
@@ -806,6 +844,7 @@ export const getProductsForWeb = async (req, res) => {
     };
 
     const productMatch = { isActive: true };
+    if (!applyProductIdFilter(req.query, productMatch, res)) return;
     Object.entries(req.query).forEach(([key, value]) => {
       if (skipKeys.includes(key)) return;
       if (!value) return;
@@ -900,6 +939,8 @@ export const getProductsForWeb = async (req, res) => {
     if (isBestSelling === "true") productMatch.isBestSelling = true;
     if (isTopRated === "true") productMatch.isTopRated = true;
     if (isNewArrival) productMatch.isNewArrival = true;
+    if (isTopCategory === "true") productMatch.isTopCategory = true;
+    if (isFiftyPercentDiscount === "true") productMatch.isFiftyPercentDiscount = true;
 
     const variantMatch = {
       isActive: true,
@@ -996,6 +1037,8 @@ export const getProductsForWeb = async (req, res) => {
           isTopRated: 1,
           isTrending: 1,
           isBestSelling: 1,
+          isTopCategory: 1,
+          isFiftyPercentDiscount: 1,
           collectionId: 1,
           collectionName: 1,
           mrp: 1,
@@ -1148,7 +1191,8 @@ export const getQcProducts = async (req, res) => {
 
 export const getProductById = async (req, res) => {
   try {
-    const identifier = String(req.params.id || "").trim();
+    const identifier =
+      extractProductId(req.params) || extractProductId(req.query);
 
     console.log("GET PRODUCT BY ID CALLED:", identifier);
 
@@ -1243,16 +1287,16 @@ export const getProductById = async (req, res) => {
     const availableColors =
       Array.isArray(product.colorVariants) && product.colorVariants.length > 0
         ? product.colorVariants.map((cv) => ({
-            name: cv.colorName.toLowerCase(),
-            label: cv.colorName,
-            colorCode: cv.colorCode,
-            isDefault: Boolean(cv.isDefault),
-            images: cv.images.map((img) => img.url),
-          }))
+          name: cv.colorName.toLowerCase(),
+          label: cv.colorName,
+          colorCode: cv.colorCode,
+          isDefault: Boolean(cv.isDefault),
+          images: cv.images.map((img) => img.url),
+        }))
         : Array.from(colorMap.values()).map((c) => ({
-            ...c,
-            images: c.images.length ? c.images : product.productImage || [],
-          }));
+          ...c,
+          images: c.images.length ? c.images : product.productImage || [],
+        }));
 
     // 6. Product images + variant images
     const allVariantImages = variants
@@ -1484,6 +1528,8 @@ export const updateProduct = async (req, res) => {
       "isTopRated",
       "isTrending",
       "isBestSelling",
+      "isTopCategory",
+      "isFiftyPercentDiscount",
       "print",
       "fit",
       "fabric",
@@ -1496,7 +1542,16 @@ export const updateProduct = async (req, res) => {
 
     editableFields.forEach((field) => {
       if (req.body[field] !== undefined) {
-        if (["isNewArrival", "isTopRated", "isTrending", "isBestSelling"].includes(field)) {
+        if (
+          [
+            "isNewArrival",
+            "isTopRated",
+            "isTrending",
+            "isBestSelling",
+            "isTopCategory",
+            "isFiftyPercentDiscount",
+          ].includes(field)
+        ) {
           updates[field] =
             typeof req.body[field] === "boolean"
               ? req.body[field]
@@ -1713,6 +1768,8 @@ export const adminUpdateProduct = async (req, res) => {
       "isTrending",
       "isBestSelling",
       "isTopRated",
+      "isTopCategory",
+      "isFiftyPercentDiscount",
       "returnPolicyDays",
     ];
 
@@ -1755,6 +1812,8 @@ export const getFeaturedProducts = async (req, res) => {
       bestSelling: "isBestSelling",
       topRated: "isTopRated",
       newArrival: "isNewArrival",
+      topCategory: "isTopCategory",
+      fiftyPercentDiscount: "isFiftyPercentDiscount",
     };
 
     const selectedField = featuredFields[type];
@@ -1849,6 +1908,8 @@ export const getFeaturedProducts = async (req, res) => {
           isTrending: 1,
           isBestSelling: 1,
           isTopRated: 1,
+          isTopCategory: 1,
+          isFiftyPercentDiscount: 1,
           collectionId: 1,
           collectionName: 1,
           startingPrice: 1,
@@ -2016,7 +2077,5 @@ export const getRelatedProducts = async (req, res) => {
     });
   }
 };
-
-
 
 

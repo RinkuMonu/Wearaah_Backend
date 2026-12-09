@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const productSchema = new mongoose.Schema(
@@ -60,6 +61,26 @@ const productSchema = new mongoose.Schema(
     },
     productImage: [String],
 
+    // Product Video
+    productVideo: {
+      url: {
+        type: String,
+        default: "",
+      },
+      publicId: {
+        type: String,
+        default: "",
+      },
+      originalName: {
+        type: String,
+        default: "",
+      },
+      uploadedAt: {
+        type: Date,
+        default: null,
+      },
+    },
+
     colorVariants: [
       {
         colorName: { type: String, required: true, trim: true },
@@ -81,16 +102,16 @@ const productSchema = new mongoose.Schema(
     },
     sizeValue: {
       type: Array,
-      default: []
+      default: [],
     },
     colorValue: {
       type: Array,
-      default: []
+      default: [],
     },
     keywords: {
       type: [String],
       default: [],
-      index: true
+      index: true,
     },
     manufacturerDetails: {
       name: String,
@@ -161,6 +182,14 @@ const productSchema = new mongoose.Schema(
       default: false,
     },
     isBestSelling: {
+      type: Boolean,
+      default: false,
+    },
+    isTopCategory: {
+      type: Boolean,
+      default: false,
+    },
+    isFiftyPercentDiscount: {
       type: Boolean,
       default: false,
     },
