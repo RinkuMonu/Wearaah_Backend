@@ -135,6 +135,20 @@ export const createBanner = async (req, res) => {
   }
 };
 
+const NAVBAR_POSITIONS = ["navbar-mens", "navbar-new-arrivals", "navbar-sale"];
+
+const applyPositionFilter = (filter, position) => {
+  if (typeof position === "string" && position.trim()) {
+    const list = position
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    filter.position = list.length > 1 ? { $in: list } : list[0];
+  } else {
+    filter.position = { $nin: NAVBAR_POSITIONS };
+  }
+};
+
 // 2. GET PUBLIC BANNERS
 export const getBanners = async (req, res) => {
   try {
@@ -172,7 +186,7 @@ export const getBanners = async (req, res) => {
       filter.deviceType = { $in: [deviceType, "both"] };
     }
 
-    if (position) filter.position = position;
+    applyPositionFilter(filter, position);
     if (category) filter.category = category;
     if (subcategory) filter.subcategory = subcategory;
 
@@ -232,7 +246,7 @@ export const getActiveBanners = async (req, res) => {
     const { deviceType, position, targetGender } = req.query;
 
     if (deviceType) filter.deviceType = { $in: [deviceType, "both"] };
-    if (position) filter.position = position;
+    applyPositionFilter(filter, position);
 
     if (targetGender && targetGender !== "all") {
       filter.targetGender = { $in: [targetGender, "all"] };
@@ -428,7 +442,7 @@ export const getAdminBanners = async (req, res) => {
     if (status === "inactive") filter.isActive = false;
 
     if (deviceType) filter.deviceType = deviceType;
-    if (position) filter.position = position;
+    applyPositionFilter(filter, position);
     if (category) filter.category = category;
 
     const sortOption =
