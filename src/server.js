@@ -13,6 +13,7 @@ import subcategoryRoute from "./routes/subcategory.js";
 import orderRoutes from "./routes/order.routes.js";
 import contactRoutes from "./routes/contact.routes.js";
 import bannerRoutes from "./routes/banner.routes.js";
+import festivalOfferRoutes from "./routes/festivalOffer.routes.js";
 import faqRoutes from "./routes/faq.routes.js";
 import newsletterRoutes from "./routes/newsletter.routes.js";
 import reviewRoutes from "./routes/review.routes.js";
@@ -134,6 +135,7 @@ app.use("/api/contact", contactRoutes);
 console.log("BANNER ROUTES LOADED");
 
 app.use("/api/banner", bannerRoutes);
+app.use("/api/festival-offer", festivalOfferRoutes);
 app.use("/api/faq", faqRoutes);
 app.use("/api/newsletter", newsletterRoutes);
 app.use("/api/review", reviewRoutes);

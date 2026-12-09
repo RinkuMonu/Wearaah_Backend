@@ -3,6 +3,197 @@ import mongoose from "mongoose";
 import { deleteLocalFile } from "../config/multer.js";
 import SubCategory from "../models/subcategory.modal.js";
 import Category from "../models/category.model.js";
+import Product from "../models/product.model.js";
+
+const CATALOG_BLUEPRINT = [
+  {
+    categoryNames: ["Shirt", "Shirts"],
+    defaultCategory: {
+      name: "Shirt",
+      description: "Formal, Casual, Printed, Linen, Checked & Denim Shirts",
+      displayOrder: 1,
+      showOnHome: true,
+    },
+    sizeType: "alpha",
+    wearType: "topwear",
+    subcategories: [
+      "Formal Shirts",
+      "Casual Shirts",
+      "Printed Shirts",
+      "Linen Shirts",
+      "Checked Shirts",
+      "Denim Shirts",
+    ],
+  },
+  {
+    categoryNames: ["T-shirt", "T-Shirts", "Tshirt", "Tshirts"],
+    defaultCategory: {
+      name: "T-shirt",
+      description: "Round Neck, Polo, Oversized, Printed, Plain & Premium T-Shirts",
+      displayOrder: 2,
+      showOnHome: true,
+    },
+    sizeType: "alpha",
+    wearType: "topwear",
+    subcategories: [
+      "Round Neck T-Shirts",
+      "Polo T-Shirts",
+      "Oversized T-Shirts",
+      "Printed T-Shirts",
+      "Plain T-Shirts",
+      "Premium T-Shirts",
+    ],
+  },
+  {
+    categoryNames: ["Jeans"],
+    defaultCategory: {
+      name: "Jeans",
+      description: "Slim Fit, Regular Fit, Straight Fit, Baggy Fit, Cargo & Stretchable Jeans",
+      displayOrder: 3,
+      showOnHome: true,
+    },
+    sizeType: "numeric",
+    wearType: "bottomwear",
+    subcategories: [
+      "Slim Fit Jeans",
+      "Regular Fit Jeans",
+      "Straight Fit Jeans",
+      "Baggy Fit Jeans",
+      "Cargo Jeans",
+      "Stretchable Jeans",
+    ],
+  },
+  {
+    categoryNames: ["Trousers", "Trouser"],
+    defaultCategory: {
+      name: "Trousers",
+      description: "Formal Trousers, Casual Trousers, Chinos, Slim Fit & Cotton Trousers",
+      displayOrder: 4,
+      showOnHome: true,
+    },
+    sizeType: "numeric",
+    wearType: "bottomwear",
+    subcategories: [
+      "Formal Trousers",
+      "Casual Trousers",
+      "Chinos",
+      "Slim Fit Trousers",
+      "Cotton Trousers",
+    ],
+  },
+  {
+    categoryNames: ["Lower & Shorts", "Lowers & Shorts", "Shorts"],
+    defaultCategory: {
+      name: "Lower & Shorts",
+      description: "Track Pants, Joggers, Cargo Lowers, Cotton Shorts & Denim Shorts",
+      displayOrder: 5,
+      showOnHome: true,
+    },
+    sizeType: "alpha",
+    wearType: "bottomwear",
+    subcategories: [
+      "Track Pants",
+      "Joggers",
+      "Cargo Lowers",
+      "Cotton Shorts",
+      "Denim Shorts",
+    ],
+  },
+  {
+    categoryNames: ["Winter Wear", "Winterwear"],
+    defaultCategory: {
+      name: "Winter Wear",
+      description: "Hoodies, Sweatshirts, Casual Jackets, Denim Jackets & Sweaters",
+      displayOrder: 6,
+      showOnHome: true,
+    },
+    sizeType: "alpha",
+    wearType: "topwear",
+    subcategories: [
+      "Hoodies",
+      "Sweatshirts",
+      "Casual Jackets",
+      "Denim Jackets",
+      "Sweaters",
+    ],
+  },
+];
+
+let hasEnsuredCatalogSubCategories = false;
+
+export async function ensureCatalogSubCategories() {
+  let createdCount = 0;
+  for (const group of CATALOG_BLUEPRINT) {
+    const nameRegexes = group.categoryNames.map(
+      (n) => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
+    );
+    let category = await Category.findOne({ name: { $in: nameRegexes } });
+    if (!category) {
+      const lastCat = await Category.findOne()
+        .sort({ displayOrder: -1 })
+        .select("displayOrder")
+        .lean();
+      const nextOrder = (Number(lastCat?.displayOrder) || 0) + 1;
+      category = await Category.create({
+        name: group.defaultCategory.name,
+        description: group.defaultCategory.description,
+        displayOrder: nextOrder,
+        showOnHome: group.defaultCategory.showOnHome,
+        smallimage: "/uploads/category-placeholder.png",
+        isActive: true,
+      });
+    }
+
+    for (let i = 0; i < group.subcategories.length; i++) {
+      const subName = group.subcategories[i];
+      const subSlug = slugify(subName, { lower: true, strict: true });
+      const exists = await SubCategory.findOne({
+        $or: [
+          { categoryId: category._id, name: new RegExp(`^${subName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+          { slug: subSlug },
+        ],
+      })
+        .select("_id")
+        .lean();
+
+      if (!exists) {
+        await SubCategory.create({
+          categoryId: category._id,
+          name: subName,
+          slug: subSlug,
+          sizeType: group.sizeType,
+          wearType: group.wearType,
+          gender: ["Men"],
+          showOnHome: true,
+          displayOrder: i + 1,
+          isActive: true,
+        });
+        createdCount += 1;
+      }
+    }
+  }
+  return createdCount;
+}
+
+export const seedCatalogSubCategories = async (_req, res) => {
+  try {
+    const createdCount = await ensureCatalogSubCategories();
+    hasEnsuredCatalogSubCategories = true;
+    const total = await SubCategory.countDocuments();
+    return res.status(200).json({
+      success: true,
+      message: `Catalog subcategories synced (${createdCount} added, ${total} total).`,
+      createdCount,
+      total,
+    });
+  } catch (error) {
+    console.error("SEED SUBCATEGORIES ERROR:", error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to seed catalog subcategories",
+    });
+  }
+};
 
 /* =========================
    CREATE CATEGORY
@@ -16,50 +207,57 @@ export const subcreateCategory = async (req, res) => {
       sizeType = "alpha",
       variantAttributes,
       displayOrder,
-      wearType,
-      gender = [],
+      wearType = "topwear",
+      gender,
     } = req.body;
-    let disNumber = Number(displayOrder);
-    let parsedGender = [];
+    const trimmedName = String(name || "").trim();
 
-    if (gender) {
-      parsedGender = typeof gender === "string" ? JSON.parse(gender) : gender;
-    }
-
-    if (!Array.isArray(parsedGender) || parsedGender.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "At least one gender is required",
-      });
-    }
-
-    if (!name || !categoryId) {
+    if (!trimmedName || !categoryId) {
       return res.status(400).json({
         success: false,
         message: "name and categoryId are required",
       });
     }
+
+    let parsedGender = ["Men"];
+    if (gender !== undefined && gender !== "") {
+      parsedGender = typeof gender === "string" ? JSON.parse(gender) : gender;
+    }
+    if (!Array.isArray(parsedGender) || parsedGender.length === 0) {
+      parsedGender = ["Men"];
+    }
+
     const showOnHome =
-      req.body.showOnHome === "true" || req.body.showOnHome === true;
+      req.body.showOnHome === undefined
+        ? true
+        : req.body.showOnHome === "true" || req.body.showOnHome === true;
+
+    const escaped = trimmedName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const slug = slugify(trimmedName, { lower: true, strict: true });
 
     const exists = await SubCategory.findOne({
-      $or: [{ name: name }, { displayOrder: disNumber }],
+      $or: [
+        { categoryId, name: new RegExp(`^${escaped}$`, "i") },
+        { slug },
+      ],
     })
-      .select("name displayOrder")
+      .select("name slug")
       .lean();
 
-    if (exists?.name === name) {
+    if (exists) {
       return res.status(409).json({
         success: false,
-        message: "Category already exists",
+        message: "Subcategory already exists",
       });
     }
 
-    if (exists?.displayOrder === disNumber) {
-      return res.status(409).json({
-        success: false,
-        message: "This displayOrder is already used by another category",
-      });
+    let resolvedOrder = Number(displayOrder);
+    if (!Number.isFinite(resolvedOrder) || resolvedOrder <= 0) {
+      const lastSub = await SubCategory.findOne({ categoryId })
+        .sort({ displayOrder: -1 })
+        .select("displayOrder")
+        .lean();
+      resolvedOrder = (Number(lastSub?.displayOrder) || 0) + 1;
     }
 
     // 🔹 PARSE ATTRIBUTES
@@ -80,8 +278,6 @@ export const subcreateCategory = async (req, res) => {
           : variantAttributes;
     }
 
-    // 🔹 SLUG
-    const slug = slugify(name, { lower: true, strict: true });
     // 🔹 IMAGES
     const bannerimage = req.files?.bannerimage?.[0]
       ? `/uploads/${req.files.bannerimage[0].filename}`
@@ -92,11 +288,12 @@ export const subcreateCategory = async (req, res) => {
       : null;
 
     const subCategory = await SubCategory.create({
-      name,
+      name: trimmedName,
       slug,
       categoryId,
-      showOnHome: showOnHome,
+      showOnHome,
       sizeType,
+      displayOrder: resolvedOrder,
       attributes,
       variantAttributes: parsedVariantAttributes,
       bannerimage,
@@ -124,14 +321,20 @@ export const subcreateCategory = async (req, res) => {
 ========================= */
 export const subgetCategories = async (req, res) => {
   try {
+    if (!hasEnsuredCatalogSubCategories) {
+      hasEnsuredCatalogSubCategories = true;
+      await ensureCatalogSubCategories().catch(() => {});
+    }
+
     const {
       pareId,
+      categoryId,
       search,
       isActive,
       dateFrom,
       dateTo,
       page = 1,
-      limit = 10,
+      limit = 100,
       sort = "createdAt",
     } = req.query;
 
@@ -140,15 +343,15 @@ export const subgetCategories = async (req, res) => {
     if (isActive !== undefined) {
       filter.isActive = isActive === "true";
     }
-    if (pareId) {
-      filter.categoryId = pareId;
+    if (pareId || categoryId) {
+      filter.categoryId = pareId || categoryId;
     }
 
     // search
     if (search) {
       filter.$or = [
         { name: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { slug: { $regex: search, $options: "i" } },
       ];
     }
 
@@ -167,10 +370,26 @@ export const subgetCategories = async (req, res) => {
         path: "categoryId",
         select: "name slug",
       })
-      .sort({ [sort]: -1 })
+      .sort({ displayOrder: 1, [sort]: -1 })
       .skip(skip)
       .limit(Number(limit))
       .lean();
+
+    const subIds = categories.map((sc) => sc._id);
+    const counts = subIds.length
+      ? await Product.aggregate([
+          { $match: { subCategoryId: { $in: subIds } } },
+          { $group: { _id: "$subCategoryId", count: { $sum: 1 } } },
+        ])
+      : [];
+    const countMap = Object.fromEntries(
+      counts.map((item) => [String(item._id), item.count])
+    );
+
+    const enrichedCategories = categories.map((sc) => ({
+      ...sc,
+      productCount: countMap[String(sc._id)] || 0,
+    }));
 
     const total = await SubCategory.countDocuments(filter);
 
@@ -179,7 +398,7 @@ export const subgetCategories = async (req, res) => {
       total,
       page: Number(page),
       limit: Number(limit),
-      categories,
+      categories: enrichedCategories,
     });
   } catch (error) {
     console.error("GET CATEGORY ERROR:", error);
@@ -209,6 +428,11 @@ export const getsubCategoriesOnlyIdName = async (req, res) => {
 
 export const getSubCategoriesByCategory = async (req, res) => {
   try {
+    if (!hasEnsuredCatalogSubCategories) {
+      hasEnsuredCatalogSubCategories = true;
+      await ensureCatalogSubCategories().catch(() => {});
+    }
+
     const { categoryId } = req.params;
     const { gender } = req.query;
 
@@ -231,14 +455,18 @@ export const getSubCategoriesByCategory = async (req, res) => {
       isActive: true,
     };
 
-    // add gender condition only if exists
-    if (gender) {
+    // add gender condition only if valid
+    if (
+      gender &&
+      gender !== "undefined" &&
+      gender !== "null" &&
+      gender !== "all"
+    ) {
       filter.gender = gender;
-      // OR agar multiple gender support karna ho:
-      // filter.gender = { $in: gender.split(",") };
     }
 
     const subcategories = await SubCategory.find(filter).sort({
+      displayOrder: 1,
       createdAt: -1,
     });
 
@@ -420,6 +648,39 @@ export const subdeleteCategory = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to update category status",
+    });
+  }
+};
+
+export const hardDeleteSubCategory = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid subcategory ID",
+      });
+    }
+
+    const deleted = await SubCategory.findByIdAndDelete(id);
+    if (!deleted) {
+      return res.status(404).json({
+        success: false,
+        message: "Subcategory not found",
+      });
+    }
+
+    if (deleted.smallimage) deleteLocalFile(deleted.smallimage.replace(/^\//, ""));
+    if (deleted.bannerimage) deleteLocalFile(deleted.bannerimage.replace(/^\//, ""));
+
+    return res.status(200).json({
+      success: true,
+      message: "Subcategory deleted successfully",
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to delete subcategory",
     });
   }
 };

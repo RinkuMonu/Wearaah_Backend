@@ -1,10 +1,9 @@
-
 import express from "express";
 
 import {
+    getAllProductVideos,
     uploadProductVideo,
     getProductVideo,
-    getAllProductVideos,
     deleteProductVideo,
     updateProductVideo,
 } from "../../controllers/admin/admin.productvideo.controller.js";
@@ -23,12 +22,32 @@ import {
 
 const router = express.Router();
 
+const handleVideoUpload = (req, res, next) => {
+    upload.single("video")(req, res, (err) => {
+        if (err) {
+            return res.status(400).json({
+                success: false,
+                message: err.message || "Video upload failed",
+            });
+        }
+        next();
+    });
+};
+
+// Get all products with videos
+router.get(
+    "/",
+    protect,
+    isSuperAdmin,
+    getAllProductVideos
+);
+
 // Upload product video
 router.post(
     "/products/:id/video",
     protect,
     isSuperAdmin,
-    upload.single("video"),
+    handleVideoUpload,
     uploadProductVideo
 );
 
@@ -39,15 +58,13 @@ router.get(
     isSuperAdmin,
     getProductVideo
 );
-//Get All Videos
-router.get("/", protect, isSuperAdmin, getAllProductVideos);
 
 // Update / Replace Product Video
 router.put(
     "/products/:id/video",
     protect,
     isSuperAdmin,
-    upload.single("video"),
+    handleVideoUpload,
     updateProductVideo
 );
 

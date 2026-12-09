@@ -38,8 +38,16 @@ const videoTypes = [
 
 const fileFilter = (req, file, cb) => {
   const isVideo = file.fieldname === "video";
+  const hasVideoExt = /\.(mp4|mov|webm|m4v|ogv|ogg|mkv|avi)$/i.test(
+    file.originalname || ""
+  );
 
-  if (isVideo && videoTypes.includes(file.mimetype)) {
+  if (
+    isVideo &&
+    (file.mimetype.startsWith("video/") ||
+      videoTypes.includes(file.mimetype) ||
+      hasVideoExt)
+  ) {
     return cb(null, true);
   }
 
@@ -50,7 +58,7 @@ const fileFilter = (req, file, cb) => {
   cb(
     new Error(
       isVideo
-        ? "Only MP4, MOV, WEBM, M4V and OGG videos are allowed"
+        ? "Only MP4, MOV, WEBM, M4V, OGG, MKV, and AVI videos are allowed"
         : "Only JPG, JPEG, PNG, WEBP images & PDFs allowed"
     ),
     false

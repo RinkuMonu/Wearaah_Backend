@@ -1516,6 +1516,7 @@ export const updateProduct = async (req, res) => {
       "description",
       "brandId",
       "categoryId",
+      "subCategoryId",
       "gender",
       "lowStockThreshold",
       "specifications",
