@@ -179,13 +179,17 @@ export const registerViaOtp = async (req, res) => {
         await otpModal.deleteMany({ mobile });
 
         let user = await userModal.findOne({ mobile });
+        let isNewUser = false;
 
         // 🔥 NEW USER → AUTO REGISTER
         if (!user) {
             user = await userModal.create({
                 mobile,
-                role: "customer"
+                role: "customer",
+                isVerified: true,
+                isProfileComplete: false,
             });
+            isNewUser = true;
 
             // ✅ wallet create
             await walletSystemModal.updateOne(
@@ -222,6 +226,10 @@ export const registerViaOtp = async (req, res) => {
             );
         }
 
+        if (!user.name || !user.email) {
+            isNewUser = true;
+        }
+
         const sessionId = crypto.randomUUID();
         const token = generateToken(user, sessionId);
         // if (redis) {
@@ -234,6 +242,7 @@ export const registerViaOtp = async (req, res) => {
         return res.status(200).json({
             success: true,
             message: "Login successful",
+            isNewUser,
             token,
             user
         });
@@ -447,6 +456,154 @@ export const getGoogleConfig = async (_req, res) => {
     });
 };
 
+const resolveGoogleCallbackUrl = (req) => {
+    if (globalThis.process.env.GOOGLE_CALLBACK_URL) {
+        return globalThis.process.env.GOOGLE_CALLBACK_URL.trim();
+    }
+    const protoHeader = String(req.headers["x-forwarded-proto"] || "").split(",")[0].trim();
+    const hostHeader = String(req.headers["x-forwarded-host"] || req.get("host") || "").split(",")[0].trim();
+    const protocol = protoHeader || req.protocol || "https";
+    return `${protocol}://${hostHeader}/api/auth/google/callback`;
+};
+
+const resolveSafeFrontendOrigin = (rawOrigin) => {
+    const fallback = String(globalThis.process.env.FRONTEND_URL || "https://wearaah.com").replace(/\/+$/, "");
+    if (!rawOrigin || typeof rawOrigin !== "string") return fallback;
+    try {
+        const parsed = new URL(rawOrigin.trim());
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+            return parsed.origin;
+        }
+    } catch {
+        // Ignore invalid origin
+    }
+    return fallback;
+};
+
+const resolveSafeRedirectPath = (rawPath) => {
+    if (typeof rawPath === "string" && rawPath.startsWith("/") && !rawPath.startsWith("//")) {
+        return rawPath;
+    }
+    return "/";
+};
+
+export const googleAuthRedirect = async (req, res) => {
+    try {
+        const clientId = String(globalThis.process.env.GOOGLE_CLIENT_ID || "").trim();
+        const clientSecret = String(globalThis.process.env.GOOGLE_CLIENT_SECRET || "").trim();
+
+        if (!clientId || !clientSecret) {
+            return res.status(503).json({
+                success: false,
+                message: "Google OAuth credentials are not configured on the backend.",
+            });
+        }
+
+        const frontendUrl = resolveSafeFrontendOrigin(
+            req.query?.frontendUrl || req.headers.origin || req.headers.referer,
+        );
+        const redirectPath = resolveSafeRedirectPath(req.query?.redirect);
+        const callbackUrl = resolveGoogleCallbackUrl(req);
+
+        const state = jwt.sign(
+            { frontendUrl, redirect: redirectPath },
+            globalThis.process.env.JWT_SECRET,
+            { expiresIn: "10m" },
+        );
+
+        const client = new OAuth2Client(clientId, clientSecret, callbackUrl);
+        const authUrl = client.generateAuthUrl({
+            access_type: "online",
+            scope: ["openid", "email", "profile"],
+            prompt: "select_account",
+            state,
+        });
+
+        return res.redirect(authUrl);
+    } catch (error) {
+        console.error("GOOGLE REDIRECT ERROR:", error.message);
+        return res.status(500).json({
+            success: false,
+            message: "Unable to start Google sign-in.",
+        });
+    }
+};
+
+export const googleAuthCallback = async (req, res) => {
+    let frontendUrl = resolveSafeFrontendOrigin(globalThis.process.env.FRONTEND_URL);
+    let redirectPath = "/";
+
+    try {
+        if (req.query?.state) {
+            const decodedState = jwt.verify(
+                String(req.query.state),
+                globalThis.process.env.JWT_SECRET,
+            );
+            frontendUrl = resolveSafeFrontendOrigin(decodedState?.frontendUrl);
+            redirectPath = resolveSafeRedirectPath(decodedState?.redirect);
+        }
+    } catch {
+        // Keep default frontendUrl/redirectPath if state expired or invalid
+    }
+
+    const redirectWithError = (message) =>
+        res.redirect(
+            `${frontendUrl}/auth/google/callback#error=${encodeURIComponent(message)}&redirect=${encodeURIComponent(redirectPath)}`,
+        );
+
+    try {
+        if (req.query?.error) {
+            return redirectWithError(
+                req.query.error === "access_denied"
+                    ? "Google sign-in was cancelled."
+                    : String(req.query.error),
+            );
+        }
+
+        const code = String(req.query?.code || "").trim();
+        if (!code) {
+            return redirectWithError("Missing Google authorization code.");
+        }
+
+        const clientId = String(globalThis.process.env.GOOGLE_CLIENT_ID || "").trim();
+        const clientSecret = String(globalThis.process.env.GOOGLE_CLIENT_SECRET || "").trim();
+        if (!clientId || !clientSecret) {
+            return redirectWithError("Google OAuth credentials are not configured on the backend.");
+        }
+
+        const callbackUrl = resolveGoogleCallbackUrl(req);
+        const client = new OAuth2Client(clientId, clientSecret, callbackUrl);
+        const { tokens } = await client.getToken(code);
+
+        if (!tokens?.id_token) {
+            return redirectWithError("Google did not return an ID token.");
+        }
+
+        const profile = await verifyGoogleCredential(tokens.id_token);
+        const user = await getGoogleUser(profile);
+
+        if (!user) {
+            return res.redirect(
+                `${frontendUrl}/auth/google/callback#requiresMobile=1&credential=${encodeURIComponent(tokens.id_token)}&email=${encodeURIComponent(profile.email)}&name=${encodeURIComponent(profile.name || "")}&redirect=${encodeURIComponent(redirectPath)}`,
+            );
+        }
+
+        ensureGoogleUserCanLogin(user, profile.googleId);
+        user.googleId = profile.googleId;
+        user.isVerified = true;
+        if (!user.name && profile.name) user.name = profile.name;
+        if (profile.avatar) user.avatar = profile.avatar;
+
+        const session = await createGoogleSession(user);
+        return res.redirect(
+            `${frontendUrl}/auth/google/callback#token=${encodeURIComponent(session.token)}&user=${encodeURIComponent(JSON.stringify(session.user))}&redirect=${encodeURIComponent(redirectPath)}`,
+        );
+    } catch (error) {
+        console.error("GOOGLE CALLBACK ERROR:", error.message);
+        return redirectWithError(error.message || "Google sign-in failed. Please try again.");
+    }
+};
+
 export const googleLogin = async (req, res) => {
     try {
         const profile = await verifyGoogleCredential(req.body?.credential);
@@ -640,19 +797,30 @@ export const updateProfile = async (req, res) => {
             updates.name = name.trim();
         }
 
-        if (email && email !== user.email) {
-
-            const exists = await userModal.findOne({ email });
-
-            if (exists) {
-                return res.status(409).json({
+        if (email) {
+            const normalizedEmail = String(email).toLowerCase().trim();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+                return res.status(400).json({
                     success: false,
-                    message: "Email already in use"
+                    message: "Invalid email format"
                 });
             }
+            if (normalizedEmail !== user.email) {
+                const exists = await userModal.findOne({ email: normalizedEmail });
 
-            updates.email = email.toLowerCase().trim();
-            updates.isVerified = false;
+                if (exists) {
+                    return res.status(409).json({
+                        success: false,
+                        message: "Email already in use"
+                    });
+                }
+
+                updates.email = normalizedEmail;
+            }
+        }
+
+        if ((updates.name || user.name) && (updates.email || user.email)) {
+            updates.isProfileComplete = true;
         }
 
         /* =========================

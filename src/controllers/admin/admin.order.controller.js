@@ -75,16 +75,18 @@ export const getAllOrders = async (req, res) => {
             };
         }
 
-        const totalOrders = await orderModal.countDocuments(filter);
-
-        const orders = await orderModal
-            .find(filter)
-            .populate("customerId", "name email mobile")
-            .populate("sellerId")
-            .populate("riderId")
-            .sort({ createdAt: -1 })
-            .skip((pageNumber - 1) * limitNumber)
-            .limit(limitNumber);
+        const [totalOrders, orders] = await Promise.all([
+            orderModal.countDocuments(filter),
+            orderModal
+                .find(filter)
+                .populate("customerId", "name email mobile")
+                .populate("sellerId", "sellerName shopName")
+                .populate("riderId", "name phone")
+                .sort({ createdAt: -1 })
+                .skip((pageNumber - 1) * limitNumber)
+                .limit(limitNumber)
+                .lean(),
+        ]);
 
         return res.status(200).json({
             success: true,
@@ -158,7 +160,14 @@ export const getOrderById = async (req, res) => {
 export const updateOrderStatus = async (req, res) => {
     try {
         const { id } = req.params;
-        const { orderStatus, cancelReason } = req.body;
+        const {
+            orderStatus,
+            paymentStatus,
+            carrier,
+            trackingNumber,
+            cancelReason,
+            refundAmount,
+        } = req.body;
 
         if (!mongoose.Types.ObjectId.isValid(id)) {
             return res.status(400).json({
@@ -167,18 +176,27 @@ export const updateOrderStatus = async (req, res) => {
             });
         }
 
-        if (!orderStatus) {
+        if (!orderStatus && !paymentStatus && carrier === undefined && trackingNumber === undefined) {
             return res.status(400).json({
                 success: false,
-                message: "Order status is required",
+                message: "Order status or payment status is required",
             });
         }
 
-        if (!validOrderStatuses.includes(orderStatus)) {
+        if (orderStatus && !validOrderStatuses.includes(orderStatus)) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid order status",
                 validStatuses: validOrderStatuses,
+            });
+        }
+
+        const validPaymentStatuses = ["pending", "paid", "refunded", "failed"];
+        if (paymentStatus && !validPaymentStatuses.includes(paymentStatus)) {
+            return res.status(400).json({
+                success: false,
+                message: "Invalid payment status",
+                validPaymentStatuses,
             });
         }
 
@@ -191,47 +209,72 @@ export const updateOrderStatus = async (req, res) => {
             });
         }
 
-        // Prevent changing an already delivered or cancelled order
-        if (
-            ["delivered", "cancelled", "returned"].includes(order.orderStatus)
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: `Cannot update an order with status: ${order.orderStatus}`,
-            });
+        if (orderStatus) {
+            order.orderStatus = orderStatus;
+
+            if (orderStatus === "cancelled") {
+                order.cancelReason = cancelReason || order.cancelReason || "Cancelled by admin";
+            }
+
+            if (orderStatus === "delivered") {
+                order.deliveredAt = order.deliveredAt || new Date();
+                if (order.paymentMethod === "COD" && order.paymentStatus === "pending") {
+                    order.paymentStatus = "paid";
+                    order.isPaid = true;
+                    order.paidAt = order.paidAt || new Date();
+                }
+            }
+
+            if (orderStatus === "picked") {
+                order.pickedAt = order.pickedAt || new Date();
+            }
+
+            if (orderStatus === "out_for_delivery") {
+                order.outForDeliveryAt = order.outForDeliveryAt || new Date();
+            }
+
+            if (orderStatus === "accepted_by_seller") {
+                order.acceptedAtbySeller = order.acceptedAtbySeller || new Date();
+            }
+
+            if (orderStatus === "assigned_to_rider") {
+                order.riderAssignedAt = order.riderAssignedAt || new Date();
+            }
         }
 
-        order.orderStatus = orderStatus;
-
-        if (orderStatus === "cancelled") {
-            order.cancelReason = cancelReason || "Cancelled by admin";
+        if (paymentStatus) {
+            order.paymentStatus = paymentStatus;
+            if (paymentStatus === "paid") {
+                order.isPaid = true;
+                order.paidAt = order.paidAt || new Date();
+            } else if (paymentStatus === "refunded") {
+                order.refundStatus = "completed";
+                order.refundedAt = order.refundedAt || new Date();
+                order.settlementStatus = "refunded";
+                if (refundAmount !== undefined) {
+                    order.refundAmount = Number(refundAmount) || 0;
+                }
+                if (cancelReason) {
+                    order.cancelReason = cancelReason;
+                }
+            } else if (paymentStatus === "pending" || paymentStatus === "failed") {
+                order.isPaid = false;
+            }
         }
 
-        if (orderStatus === "delivered") {
-            order.deliveredAt = new Date();
+        if (carrier !== undefined) {
+            order.carrier = String(carrier).trim();
         }
 
-        if (orderStatus === "picked") {
-            order.pickedAt = new Date();
-        }
-
-        if (orderStatus === "out_for_delivery") {
-            order.outForDeliveryAt = new Date();
-        }
-
-        if (orderStatus === "accepted_by_seller") {
-            order.acceptedAtbySeller = new Date();
-        }
-
-        if (orderStatus === "assigned_to_rider") {
-            order.riderAssignedAt = new Date();
+        if (trackingNumber !== undefined) {
+            order.trackingNumber = String(trackingNumber).trim();
         }
 
         await order.save();
 
         return res.status(200).json({
             success: true,
-            message: "Order status updated successfully",
+            message: "Order updated successfully",
             order,
         });
     } catch (error) {

@@ -63,6 +63,7 @@ initSocket(server);
 
 // app.use(cors("*")); 
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 // test routes elastic search and redis and welcome message
 app.use("/api/test", testRouter);
 app.use("/api/products", mensJeansRoutes);

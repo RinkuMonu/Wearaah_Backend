@@ -11,24 +11,50 @@ import cartModel from "../models/cart.model.js";
 export const toggleWishlist = async (req, res) => {
   try {
     const userId = req.user.id;
-    const { variantId } = req.body;
+    const { variantId, productId } = req.body;
 
-    if (!variantId) {
+    if (!variantId && !productId) {
       return res.status(400).json({
         success: false,
-        message: "variantId required"
+        message: "variantId or productId required"
       });
     }
-    const variantCheck = await ProductVariant.findById(variantId).select("_id productId");
+
+    let variantCheck = null;
+    if (variantId && mongoose.isValidObjectId(variantId)) {
+      variantCheck = await ProductVariant.findById(variantId).select("_id productId");
+    }
+
+    if (!variantCheck) {
+      const lookupProductId =
+        (productId && mongoose.isValidObjectId(productId) && productId) ||
+        (variantId && mongoose.isValidObjectId(variantId) && variantId) ||
+        null;
+
+      if (lookupProductId) {
+        variantCheck =
+          (await ProductVariant.findOne({
+            productId: lookupProductId,
+            isActive: true,
+            status: "approved",
+          })
+            .sort({ stock: -1, createdAt: 1 })
+            .select("_id productId")) ||
+          (await ProductVariant.findOne({ productId: lookupProductId }).select("_id productId"));
+      }
+    }
+
     if (!variantCheck) {
       return res.status(404).json({
         success: false,
         message: "Variant not found"
       });
     }
+
+    const resolvedVariantId = variantCheck._id;
     const existing = await Wishlist.findOne({
       userId,
-      variantId
+      variantId: resolvedVariantId
     });
 
     if (existing) {
@@ -37,20 +63,24 @@ export const toggleWishlist = async (req, res) => {
       return res.json({
         success: true,
         message: "Removed from wishlist",
-        isWishlisted: false
+        isWishlisted: false,
+        variantId: String(resolvedVariantId),
+        productId: String(variantCheck.productId)
       });
     }
 
     await Wishlist.create({
       userId,
       productId: variantCheck.productId,
-      variantId
+      variantId: resolvedVariantId
     });
 
     return res.json({
       success: true,
       message: "Added to wishlist",
-      isWishlisted: true
+      isWishlisted: true,
+      variantId: String(resolvedVariantId),
+      productId: String(variantCheck.productId)
     });
 
   } catch (error) {
@@ -202,7 +232,28 @@ export const getWishlist = async (req, res) => {
           product: {
             _id: "$product._id",
             name: "$product.name",
-            image: { $arrayElemAt: ["$product.productImage", 0] }
+            productImage: "$product.productImage",
+            colorVariants: "$product.colorVariants",
+            image: {
+              $ifNull: [
+                { $arrayElemAt: ["$product.productImage", 0] },
+                {
+                  $let: {
+                    vars: {
+                      firstCv: { $arrayElemAt: [{ $ifNull: ["$product.colorVariants", []] }, 0] }
+                    },
+                    in: {
+                      $let: {
+                        vars: {
+                          firstImg: { $arrayElemAt: [{ $ifNull: ["$$firstCv.images", []] }, 0] }
+                        },
+                        in: { $ifNull: ["$$firstImg.url", "$$firstImg"] }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
           },
 
           variant: {
@@ -211,6 +262,7 @@ export const getWishlist = async (req, res) => {
             price: "$variant.pricing.sellingPrice",
             mrp: "$variant.pricing.mrp",
             stock: "$variant.stock",
+            variantImages: "$variant.variantImages",
             image: { $arrayElemAt: ["$variant.variantImages", 0] }
           },
 
