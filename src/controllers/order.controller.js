@@ -2508,3 +2508,106 @@ export const updateOrderStatus = async (req, res) => {
     });
   }
 };
+
+// Get customer payment transactions (succeeded, failed, pending, refunded) + purchase summary
+export const getMyTransactions = async (req, res) => {
+  try {
+    const customerId = req.user.id;
+    const { page = 1, limit = 20, status = "all" } = req.query;
+    const { pageNumber, pageSize, skip } = buildPagination(page, limit);
+
+    const match = { customerId: new mongoose.Types.ObjectId(customerId) };
+    if (status && status !== "all") {
+      const normalized = String(status).toLowerCase();
+      match.paymentStatus = normalized === "succeeded" ? "paid" : normalized;
+    }
+
+    const [orders, totalCount, allUserOrders] = await Promise.all([
+      Order.find(match)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(pageSize)
+        .lean(),
+      Order.countDocuments(match),
+      Order.find({ customerId })
+        .select("paymentStatus orderStatus items totalAmount finalAmoutAfterCoinDeliverycharges gatewayAmount")
+        .lean(),
+    ]);
+
+    const summary = allUserOrders.reduce(
+      (acc, order) => {
+        const pStatus = String(order.paymentStatus || "pending").toLowerCase();
+        const oStatus = String(order.orderStatus || "pending").toLowerCase();
+        const itemQty = (order.items || []).reduce((s, it) => s + Number(it.quantity || 0), 0);
+
+        acc.totalOrders += 1;
+        if (pStatus === "paid") {
+          acc.successfulPayments += 1;
+          acc.totalSpent += Number(order.finalAmoutAfterCoinDeliverycharges ?? order.totalAmount ?? 0);
+        } else if (pStatus === "failed") {
+          acc.failedPayments += 1;
+        } else if (pStatus === "pending") {
+          acc.pendingPayments += 1;
+        }
+        if (oStatus !== "cancelled" && pStatus !== "failed") {
+          acc.totalProductsBought += itemQty;
+        }
+        return acc;
+      },
+      {
+        totalOrders: 0,
+        totalProductsBought: 0,
+        successfulPayments: 0,
+        failedPayments: 0,
+        pendingPayments: 0,
+        totalSpent: 0,
+      }
+    );
+
+    const transactions = orders.map((order) => {
+      const itemsCount = (order.items || []).reduce((s, it) => s + Number(it.quantity || 0), 0);
+      const pStatus = String(order.paymentStatus || "pending").toLowerCase();
+      return {
+        id: String(order._id),
+        orderId: String(order._id),
+        orderNumber: order.orderNumber,
+        transactionId: order.paymentTransactionId || order.pgOrderId || `txn_${String(order._id).slice(-10)}`,
+        paymentStatus: pStatus,
+        orderStatus: order.orderStatus,
+        paymentMethod: order.paymentMethod,
+        paymentGateway: order.paymentGateway || (order.paymentMethod === "COD" ? "COD" : "ZaakPay"),
+        paymentMode: order.paymentMode || order.paymentMethod,
+        amount: Number(order.finalAmoutAfterCoinDeliverycharges ?? order.totalAmount ?? 0),
+        gatewayAmount: Number(order.gatewayAmount ?? 0),
+        itemsCount,
+        items: (order.items || []).map((it) => ({
+          productId: it.productId,
+          productName: it.productName,
+          quantity: it.quantity,
+          size: it.size,
+          color: it.color,
+          sellingPrice: it.sellingPrice,
+        })),
+        responseCode: order.paymentResponseCode || "",
+        responseMessage: order.paymentResponseMessage || "",
+        paidAt: order.paidAt || null,
+        createdAt: order.createdAt,
+      };
+    });
+
+    return res.status(200).json({
+      success: true,
+      summary,
+      transactions,
+      pagination: {
+        page: pageNumber,
+        limit: pageSize,
+        totalCount,
+        totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+      },
+    });
+  } catch (error) {
+    console.error("Error fetching user transactions:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
