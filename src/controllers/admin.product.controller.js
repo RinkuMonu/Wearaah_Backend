@@ -591,8 +591,23 @@ export const getProducts = async (req, res) => {
 
     /* ---------------- PIPELINE ---------------- */
 
+    const canPaginateEarly =
+      !color &&
+      !size &&
+      !minPrice &&
+      !maxPrice &&
+      sort !== "price_low" &&
+      sort !== "price_high";
+
     const pipeline = [
       { $match: productMatch },
+      ...(canPaginateEarly
+        ? [
+            { $sort: { createdAt: -1, _id: -1 } },
+            { $skip: skip },
+            { $limit: pageSize },
+          ]
+        : []),
 
       /* ---------- VARIANTS LOOKUP ---------- */
 
@@ -739,29 +754,40 @@ export const getProducts = async (req, res) => {
       },
     ];
 
-    /* ---------------- SORT ---------------- */
+    let products;
+    let totalCount;
 
-    if (sort === "price_low") {
-      pipeline.push({ $sort: { startingPrice: 1, _id: -1 } });
-    } else if (sort === "price_high") {
-      pipeline.push({ $sort: { startingPrice: -1, _id: -1 } });
+    if (canPaginateEarly) {
+      const [countRes, pageDocs] = await Promise.all([
+        Product.countDocuments(productMatch),
+        Product.aggregate(pipeline),
+      ]);
+      products = pageDocs;
+      totalCount = countRes;
     } else {
-      pipeline.push({ $sort: { createdAt: -1, _id: -1 } });
+      /* ---------------- SORT ---------------- */
+
+      if (sort === "price_low") {
+        pipeline.push({ $sort: { startingPrice: 1, _id: -1 } });
+      } else if (sort === "price_high") {
+        pipeline.push({ $sort: { startingPrice: -1, _id: -1 } });
+      } else {
+        pipeline.push({ $sort: { createdAt: -1, _id: -1 } });
+      }
+
+      /* ---------------- PAGINATION ---------------- */
+
+      pipeline.push({
+        $facet: {
+          data: [{ $skip: skip }, { $limit: pageSize }],
+          totalCount: [{ $count: "count" }],
+        },
+      });
+
+      const result = await Product.aggregate(pipeline);
+      products = result[0].data;
+      totalCount = result[0].totalCount[0]?.count || 0;
     }
-
-    /* ---------------- PAGINATION ---------------- */
-
-    pipeline.push({
-      $facet: {
-        data: [{ $skip: skip }, { $limit: pageSize }],
-        totalCount: [{ $count: "count" }],
-      },
-    });
-
-    const result = await Product.aggregate(pipeline);
-
-    const products = result[0].data;
-    const totalCount = result[0].totalCount[0]?.count || 0;
 
     return res.json({
       success: true,

@@ -197,8 +197,9 @@ export const getAdminPayments = async (req, res) => {
       .lean();
 
     const transactions = orders.map((order) => {
-      const amount = Number(order.totalAmount || order.grandTotal || 0);
-      const fee = Number((amount * 0.02).toFixed(2));
+      const amount = Number(order.finalAmoutAfterCoinDeliverycharges || order.totalAmount || order.grandTotal || 0);
+      const gatewayAmount = Number(order.gatewayAmount ?? amount);
+      const fee = Number((gatewayAmount * 0.02).toFixed(2));
       const pStatus = (order.paymentStatus || "pending").toLowerCase();
       let status = "pending";
       if (pStatus === "paid" || pStatus === "completed" || pStatus === "success") {
@@ -209,26 +210,41 @@ export const getAdminPayments = async (req, res) => {
         status = "failed";
       }
 
-      const methodRaw = String(order.paymentMethod || "UPI").toLowerCase();
-      const method = methodRaw.includes("card")
-        ? "Visa •••• 4242"
-        : methodRaw.includes("paypal")
-          ? "PayPal"
-          : "UPI";
+      const items = Array.isArray(order.items) ? order.items : [];
+      const itemsCount = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+      const productsSummary = items
+        .map((item) => `${item.productName || "Product"} x${item.quantity || 1}`)
+        .join(", ");
+
+      const gateway =
+        order.paymentGateway ||
+        (String(order.paymentMethod || "").toUpperCase() === "COD" ? "COD" : "ZaakPay");
+      const method = order.paymentMode || order.paymentMethod || "Online";
 
       return {
         id: String(order._id),
-        transactionId: order.paymentId || `txn_${String(order._id).slice(-10)}`,
+        transactionId:
+          order.paymentTransactionId ||
+          order.pgOrderId ||
+          order.paymentId ||
+          `txn_${String(order._id).slice(-10)}`,
         orderId: String(order._id),
         orderNumber: order.orderNumber || `WR-${String(order._id).slice(-6).toUpperCase()}`,
         customerName: order.customerId?.name || order.shippingAddress?.fullName || "Customer",
+        customerEmail: order.customerId?.email || "",
+        itemsCount,
+        productsSummary,
         amount,
+        gatewayAmount,
         fee,
-        netAmount: status === "refunded" ? 0 : Number((amount - fee).toFixed(2)),
+        netAmount: status === "refunded" || status === "failed" ? 0 : Number((gatewayAmount - fee).toFixed(2)),
         currency: "INR",
         method,
-        gateway: method === "PayPal" ? "PayPal" : "Razorpay",
+        gateway,
         status,
+        responseCode: order.paymentResponseCode || "",
+        responseMessage: order.paymentResponseMessage || "",
+        paidAt: order.paidAt || null,
         createdAt: order.createdAt,
       };
     });

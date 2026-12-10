@@ -214,10 +214,18 @@ const orderSchema = new mongoose.Schema(
     deliveredAt: Date,
 
     cancelReason: String,
+    carrier: { type: String, trim: true, default: "" },
+    trackingNumber: { type: String, trim: true, default: "" },
     riderAssignedAt: Date,
     pickedAt: Date,
     outForDeliveryAt: Date,
     paymentTransactionId: String,
+    paymentGateway: { type: String, default: "" },
+    paymentMode: { type: String, default: "" },
+    paymentBank: { type: String, default: "" },
+    paymentResponseCode: { type: String, default: "" },
+    paymentResponseMessage: { type: String, default: "" },
+    paymentRawResponse: { type: mongoose.Schema.Types.Mixed, default: null },
     refundTransactionId: Date,
     sellerSettledAt: Date,
 
