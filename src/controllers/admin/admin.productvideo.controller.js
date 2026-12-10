@@ -75,10 +75,6 @@ export const uploadProductVideo = async (req, res) => {
     }
 };
 
-<<<<<<< HEAD
-=======
-//Get All Videos
->>>>>>> ae9d0490ca767550034e0047b0a3cce3e78c1cd0
 // Get All Product Videos
 export const getAllProductVideos = async (req, res) => {
     try {
