@@ -6,11 +6,15 @@ import { isSuperAdmin } from "../../middlewares/role.middleware.js";
 
 import {
     getAdminDashboard,
+    getAdminReports,
 } from "../../controllers/admin/admin.dashboard.controller.js";
 
 const router = express.Router();
 
-// Get Admin Dashboard Data
+// Admin Dashboard
 router.get("/", protect, isSuperAdmin, getAdminDashboard);
+
+// Admin Reports & Analytics
+router.get("/reports", protect, isSuperAdmin, getAdminReports);
 
 export default router;

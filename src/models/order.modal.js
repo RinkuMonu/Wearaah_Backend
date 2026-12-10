@@ -97,6 +97,13 @@ const orderSchema = new mongoose.Schema(
           min: 0
         },
 
+        costPrice: {
+          type: Number,
+          default: null,
+          min: 0,
+          select: false, // Customer-facing queries mein cost price expose nahi hoga
+        },
+
         quantity: {
           type: Number,
           required: true,
@@ -164,6 +171,13 @@ const orderSchema = new mongoose.Schema(
       required: true,
     },
 
+    salesChannel: {
+      type: String,
+      enum: ["website", "mobile_app", "instagram_shop"],
+      default: "website",
+      index: true,
+    },
+
     paymentStatus: {
       type: String,
       enum: ["pending", "paid", "refunded", "failed"],
@@ -200,7 +214,22 @@ const orderSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
-
+    coupon: {
+      code: {
+        type: String,
+        default: null,
+      },
+      couponId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Coupon",
+        default: null,
+      },
+      discountAmount: {
+        type: Number,
+        default: 0,
+        min: 0,
+      },
+    },
     refundedAt: Date,
 
     pgOrderId: String,
@@ -230,6 +259,8 @@ orderSchema.index({ sellerId: 1, orderStatus: 1 });
 orderSchema.index({ riderId: 1, orderStatus: 1 });
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ orderStatus: 1, createdAt: -1 });
+orderSchema.index({ paidAt: -1, paymentStatus: 1 });
+orderSchema.index({ salesChannel: 1, paidAt: -1 });
 
 orderSchema.pre("validate", async function (next) {
   try {
@@ -259,6 +290,7 @@ orderSchema.pre("validate", async function (next) {
     next(err);
   }
 });
+
 
 
 export default mongoose.model("Order", orderSchema);
