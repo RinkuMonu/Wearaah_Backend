@@ -39,8 +39,18 @@ const invoiceSchema = new mongoose.Schema({
     paymentMode: {
         type: String,
         enum: ["CASH", "UPI", "CARD"],
-        default:"UPI",
+        default: "UPI",
         // required: true,
+    },
+    productId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Product",
+        required: true,
+    },
+    costPrice: {
+        type: Number,
+        default: null,
+        min: 0,
     },
     items: [
         {

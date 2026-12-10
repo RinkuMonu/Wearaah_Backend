@@ -7,6 +7,36 @@ import slugify from "slugify";
 import mongoose from "mongoose";
 import sellerModal from "../models/roleWiseModal/seller.modal.js";
 
+const getSellerForUser = async (userId) => {
+  let seller = await sellerModal.findOne({ userId }).select("_id userId");
+
+  // Backward compatibility: agar ID already Seller document ki hai
+  if (!seller && mongoose.isValidObjectId(userId)) {
+    seller = await sellerModal.findById(userId).select("_id userId");
+  }
+
+  return seller;
+};
+
+const ensureProductOwnership = async (req, product, res) => {
+  const isSuperAdmin =
+    String(req.user?.role || "").toLowerCase() === "superadmin";
+
+  if (!isSuperAdmin) {
+    const seller = await getSellerForUser(req.user?.id);
+
+    if (!seller || product.sellerId?.toString() !== seller._id.toString()) {
+      res.status(403).json({
+        success: false,
+        message: "Not allowed",
+      });
+      return false;
+    }
+  }
+
+  return true;
+};
+
 const generateProductSlug = async (name, productId = null) => {
   const baseSlug = slugify(name, {
     lower: true,
@@ -194,6 +224,36 @@ export const createProduct = async (req, res) => {
         message: "name and description are required",
       });
     }
+
+    const userId = req.user?.id;
+
+    if (!userId) {
+      return res.status(401).json({
+        success: false,
+        message: "User authentication required",
+      });
+    }
+
+    let seller;
+
+    if (
+      String(req.user?.role || "").toLowerCase() === "superadmin" &&
+      req.body.sellerId &&
+      mongoose.isValidObjectId(req.body.sellerId)
+    ) {
+      seller = await sellerModal.findById(req.body.sellerId).select("_id");
+    } else {
+      seller = await getSellerForUser(userId);
+    }
+
+    if (!seller) {
+      return res.status(404).json({
+        success: false,
+        message: "Seller profile not found. Please select a valid seller.",
+      });
+    }
+
+    const actualSellerId = seller._id;
     let validStatus = status || "pending";
     if (String(req.user?.role || "").toLowerCase() === "superadmin" && (validStatus === "active" || validStatus === "approved")) {
       validStatus = "approved";
@@ -355,7 +415,7 @@ export const createProduct = async (req, res) => {
     };
 
     const product = await Product.create({
-      sellerId: req.user.id,
+      sellerId: actualSellerId,
       wearTypeId,
       brandId: brandExist._id,
       categoryId: resolvedCategoryId,
@@ -422,7 +482,7 @@ export const createProduct = async (req, res) => {
             const isFirst = cIdx === 0 && sIdx === 0;
             const variantDoc = await ProductVariant.create({
               productId: product._id,
-              sellerId: req.user.id,
+              sellerId: actualSellerId,
               variantTitle: `${name.trim()} - ${cv.colorName} / ${sz}`,
               variantDiscription: description,
               size: sz,
@@ -454,7 +514,7 @@ export const createProduct = async (req, res) => {
           const sz = parsedSizes[sIdx];
           const variantDoc = await ProductVariant.create({
             productId: product._id,
-            sellerId: req.user.id,
+            sellerId: actualSellerId,
             variantTitle: `${name.trim()} - ${color || "Default"} / ${sz}`,
             variantDiscription: description,
             size: sz,
@@ -535,8 +595,19 @@ export const getProducts = async (req, res) => {
     const productMatch = {};
     if (!applyProductIdFilter(req.query, productMatch, res)) return;
 
-    if (role === "seller") {
-      productMatch.sellerId = new mongoose.Types.ObjectId(id);
+    let resolvedSellerId = null;
+    if (String(role || "").toLowerCase() === "seller") {
+      const seller = await getSellerForUser(id);
+
+      if (!seller) {
+        return res.status(404).json({
+          success: false,
+          message: "Seller profile not found",
+        });
+      }
+
+      resolvedSellerId = seller._id;
+      productMatch.sellerId = resolvedSellerId;
     }
 
     if (search) {
@@ -574,8 +645,8 @@ export const getProducts = async (req, res) => {
       // variantMatch.stock = { $gt: 0 };
       // variantMatch.status = "approved";
     }
-    if (req.user?.role === "seller") {
-      variantMatch.sellerId = new mongoose.Types.ObjectId(req.user.id);
+    if (resolvedSellerId) {
+      variantMatch.sellerId = resolvedSellerId;
     }
     if (color) variantMatch["attributes.color"] = color.toLowerCase();
 
@@ -1531,9 +1602,7 @@ export const updateProduct = async (req, res) => {
         .json({ success: false, message: "Product not found" });
     }
 
-    if (String(req.user?.role || "").toLowerCase() !== "superadmin" && product.sellerId.toString() !== req.user.id.toString()) {
-      return res.status(403).json({ success: false, message: "Not allowed" });
-    }
+    if (!(await ensureProductOwnership(req, product, res))) return;
 
     const updates = {};
 
@@ -1705,12 +1774,7 @@ export const deleteProduct = async (req, res) => {
       });
     }
 
-    if (String(req.user?.role || "").toLowerCase() !== "superadmin" && product.sellerId?.toString() !== req.user?.id?.toString()) {
-      return res.status(403).json({
-        success: false,
-        message: "Not allowed to delete this product",
-      });
-    }
+    if (!(await ensureProductOwnership(req, product, res))) return;
 
     await Promise.all([
       ProductVariant.deleteMany({ productId: product._id }),

@@ -37,6 +37,9 @@ const couponUsageSchema = new mongoose.Schema(
 
 
 /* Compound index for per-user limit */
-couponUsageSchema.index({ coupon: 1, user: 1 });
+couponUsageSchema.index(
+  { coupon: 1, order: 1 },
+  { unique: true }
+);
 
 export default mongoose.model("CouponUsage", couponUsageSchema);
