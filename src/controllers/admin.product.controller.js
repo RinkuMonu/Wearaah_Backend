@@ -569,6 +569,7 @@ export const getProducts = async (req, res) => {
       sort,
       page = 1,
       limit = 10,
+      status,
       isTrending,
       isBestSelling,
       isTopRated,
@@ -799,6 +800,37 @@ export const getProducts = async (req, res) => {
       },
     ];
 
+    /* ---------------- ADMIN STATUS FILTER ---------------- */
+
+    if (status === "out_of_stock") {
+      pipeline.push({
+        $match: { totalStock: { $lte: 0 } },
+      });
+    } else if (status === "active") {
+      pipeline.push({
+        $match: {
+          totalStock: { $gt: 0 },
+          status: { $nin: ["draft", "pending", "rejected"] },
+          isActive: { $ne: false },
+        },
+      });
+    } else if (status === "draft") {
+      pipeline.push({
+        $match: {
+          status: { $in: ["draft", "pending"] },
+        },
+      });
+    } else if (status === "archived") {
+      pipeline.push({
+        $match: {
+          $or: [
+            { status: "rejected" },
+            { isActive: false },
+          ],
+        },
+      });
+    }
+
     /* ---------------- SORT ---------------- */
 
     if (sort === "price_low") {
@@ -1018,9 +1050,13 @@ export const getProductsForWeb = async (req, res) => {
             },
             {
               $project: {
+                _id: 1,
+                productId: 1,
                 sellingPrice: "$pricing.sellingPrice",
                 mrp: "$pricing.mrp",
-                color: "$attributes.color",
+                color: 1,
+                size: 1,
+                stock: 1,
               },
             },
           ],
@@ -1672,20 +1708,40 @@ export const updateProduct = async (req, res) => {
 
     /* ------------ STATUS LOGIC ------------ */
 
-    if (req.body.status === "draft") {
-      updates.status = "draft";
-      updates.isActive = true;
-    } else if (req.body.status === "active" || req.body.status === "approved") {
-      updates.status = "approved";
-      updates.isActive = true;
-    } else if (req.body.status === "archived" || req.body.status === "rejected") {
-      updates.status = "rejected";
-      updates.isActive = false;
-    } else {
-      updates.status = "pending";
-      updates.isActive = true;
-    }
+    /* ------------ STATUS LOGIC ------------ */
 
+    if (req.body.status !== undefined) {
+      if (req.body.status === "draft") {
+        updates.status = "draft";
+        updates.isActive = true;
+      } else if (
+        req.body.status === "active" ||
+        req.body.status === "approved"
+      ) {
+        updates.status = "approved";
+        updates.isActive = true;
+      } else if (
+        req.body.status === "archived" ||
+        req.body.status === "rejected"
+      ) {
+        updates.status = "rejected";
+        updates.isActive = false;
+      } else if (req.body.status === "out_of_stock") {
+        // Set all variants stock to zero
+        await ProductVariant.updateMany(
+          { productId: product._id },
+          { $set: { stock: 0 } }
+        );
+
+        updates.status = "approved";
+        updates.isActive = true;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product status",
+        });
+      }
+    }
     const updatedProduct = await Product.findByIdAndUpdate(
       product._id,
       updates,
