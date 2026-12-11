@@ -1457,3 +1457,82 @@ export const getMyTransactions = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
+
+
+export const checkSellerDebug = async (req, res) => {
+  try {
+    const productId = "6b1908d9eac29ebb24305783";
+
+    const product = await Product.findById(productId)
+      .select("_id name sellerId")
+      .lean();
+
+    const variants = await ProductVariant.find({ productId })
+      .select("_id variantTitle sellerId")
+      .lean();
+
+    const sellers = await sellerModal.find({})
+      .select("_id userId shopName")
+      .limit(100)
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      product,
+      variants,
+      sellers
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+export const repairProductSeller = async (req, res) => {
+  try {
+    const productId = "6b1908d9eac29ebb24305783";
+    const sellerId = "6b0d1f16d91e331b60501796";
+
+    const seller = await sellerModal.findById(sellerId);
+
+    if (!seller) {
+      return res.status(404).json({
+        success: false,
+        message: "Wearaah seller not found"
+      });
+    }
+
+    const product = await Product.findById(productId);
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found"
+      });
+    }
+
+    product.sellerId = seller._id;
+    await product.save();
+
+    const result = await ProductVariant.updateMany(
+      { productId },
+      { $set: { sellerId: seller._id } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Product and variants seller updated successfully",
+      productSellerId: product.sellerId,
+      updatedVariants: result.modifiedCount
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
