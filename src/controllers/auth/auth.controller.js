@@ -275,7 +275,7 @@ export const verifyOtp = async (req, res) => {
 
         if (
             !otpRecord ||
-            String(otpRecord.otp) !== otp ||
+            String(otpRecord.otp) !== String(otp).trim() ||
             otpRecord.expiresAt < new Date()
         ) {
             return res.status(401).json({
@@ -607,37 +607,85 @@ export const googleAuthCallback = async (req, res) => {
 export const googleLogin = async (req, res) => {
     try {
         const profile = await verifyGoogleCredential(req.body?.credential);
-        const user = await getGoogleUser(profile);
 
+        let user = await getGoogleUser(profile);
+
+        // New Google user - mobile number is optional
         if (!user) {
-            return res.status(200).json({ success: true, requiresMobile: true });
+            user = await userModal.create({
+                googleId: profile.googleId,
+                email: profile.email,
+                name: profile.name || "",
+                avatar: profile.avatar || "",
+                role: "customer",
+                isVerified: true,
+            });
+
+            // Create wallet for new customer
+            await walletSystemModal.updateOne(
+                {
+                    ownerId: user._id,
+                    ownerType: user.role,
+                },
+                {
+                    $setOnInsert: {
+                        ownerId: user._id,
+                        ownerType: user.role,
+                        availableBalance: 0,
+                        superCoinBalance: 0,
+                        lockedBalance: 0,
+                        currency: "INR",
+                        status: "active",
+                    },
+                },
+                { upsert: true }
+            );
+        } else {
+            // Existing account - link Google account
+            ensureGoogleUserCanLogin(user, profile.googleId);
+
+            user.googleId = profile.googleId;
+            user.isVerified = true;
+
+            if (!user.name && profile.name) {
+                user.name = profile.name;
+            }
+
+            if (profile.avatar) {
+                user.avatar = profile.avatar;
+            }
         }
 
-        ensureGoogleUserCanLogin(user, profile.googleId);
-        user.googleId = profile.googleId;
-        user.isVerified = true;
-        if (!user.name && profile.name) user.name = profile.name;
-        if (profile.avatar) user.avatar = profile.avatar;
+        // Create login session
+        const loginResponse = await createGoogleSession(user);
 
-        return res.status(200).json(await createGoogleSession(user));
+        return res.status(200).json(loginResponse);
+
     } catch (error) {
-        console.error("GOOGLE LOGIN ERROR:", error.message);
-        return res.status(error.status || (error.code === 11000 ? 409 : 500)).json({
+        console.error("GOOGLE LOGIN ERROR:", error);
+
+        return res.status(
+            error.status || (error.code === 11000 ? 409 : 500)
+        ).json({
             success: false,
             message:
                 error.code === 11000
-                    ? "This Google account is already linked. Please try signing in again."
+                    ? "This Google account or email is already registered."
                     : error.message || "Google sign-in failed.",
         });
     }
 };
 
+
+
 export const registerGoogleUser = async (req, res) => {
     try {
         const profile = await verifyGoogleCredential(req.body?.credential);
+
         const mobile = String(req.body?.mobile ?? "").trim();
         const otp = String(req.body?.otp ?? "").trim();
 
+        // Validate mobile
         if (!/^[6-9]\d{9}$/.test(mobile)) {
             return res.status(400).json({
                 success: false,
@@ -645,6 +693,7 @@ export const registerGoogleUser = async (req, res) => {
             });
         }
 
+        // Validate OTP
         if (!/^\d{6}$/.test(otp)) {
             return res.status(400).json({
                 success: false,
@@ -652,33 +701,64 @@ export const registerGoogleUser = async (req, res) => {
             });
         }
 
-        const otpRecord = await otpModal.findOne({ mobile, otp });
-        if (!otpRecord || otpRecord.expiresAt < new Date()) {
+        // Verify OTP
+        const otpRecord = await otpModal.findOne({ mobile });
+
+        if (
+            !otpRecord ||
+            String(otpRecord.otp) !== otp ||
+            otpRecord.expiresAt < new Date()
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Invalid or expired verification code.",
             });
         }
 
+        // Find existing Google/email account
         const existingUser = await getGoogleUser(profile);
-        if (existingUser) {
-            ensureGoogleUserCanLogin(existingUser, profile.googleId);
-            existingUser.googleId = profile.googleId;
-            existingUser.isVerified = true;
-            if (!existingUser.name && profile.name) existingUser.name = profile.name;
-            if (profile.avatar) existingUser.avatar = profile.avatar;
-            await otpModal.deleteOne({ mobile });
-            return res.status(200).json(await createGoogleSession(existingUser));
-        }
 
-        const mobileOwner = await userModal.findOne({ mobile: Number(mobile) });
-        if (mobileOwner) {
+        // Check whether mobile belongs to another account
+        const mobileOwner = await userModal.findOne({
+            mobile: Number(mobile),
+        });
+
+        if (
+            mobileOwner &&
+            (
+                !existingUser ||
+                mobileOwner._id.toString() !== existingUser._id.toString()
+            )
+        ) {
             return res.status(409).json({
                 success: false,
                 message: "This mobile number is already linked to another account. Sign in with that account instead.",
             });
         }
 
+        // Existing account: link Google and login
+        if (existingUser) {
+            ensureGoogleUserCanLogin(existingUser, profile.googleId);
+
+            existingUser.googleId = profile.googleId;
+            existingUser.isVerified = true;
+
+            if (!existingUser.name && profile.name) {
+                existingUser.name = profile.name;
+            }
+
+            if (profile.avatar) {
+                existingUser.avatar = profile.avatar;
+            }
+
+            await otpModal.deleteOne({ mobile });
+
+            return res.status(200).json(
+                await createGoogleSession(existingUser)
+            );
+        }
+
+        // Create new customer
         const user = await userModal.create({
             googleId: profile.googleId,
             email: profile.email,
@@ -689,8 +769,12 @@ export const registerGoogleUser = async (req, res) => {
             isVerified: true,
         });
 
+        // Create customer wallet
         await walletSystemModal.updateOne(
-            { ownerId: user._id, ownerType: user.role },
+            {
+                ownerId: user._id,
+                ownerType: user.role,
+            },
             {
                 $setOnInsert: {
                     ownerId: user._id,
@@ -702,32 +786,24 @@ export const registerGoogleUser = async (req, res) => {
                     status: "active",
                 },
             },
-            { upsert: true },
+            { upsert: true }
         );
+
+        // Delete verified OTP
         await otpModal.deleteOne({ mobile });
 
-        return res.status(201).json(await createGoogleSession(user));
-    } catch (error) {
-        console.error("GOOGLE REGISTRATION ERROR:", error.message);
-        if (error.code === 11000) {
-            try {
-                const profile = await verifyGoogleCredential(req.body?.credential);
-                const user = await userModal.findOne({ googleId: profile.googleId });
-                if (user) {
-                    ensureGoogleUserCanLogin(user, profile.googleId);
-                    return res.status(200).json(await createGoogleSession(user));
-                }
-            } catch (recoveryError) {
-                console.error("GOOGLE REGISTRATION RECOVERY ERROR:", recoveryError.message);
-                return res.status(recoveryError.status || 409).json({
-                    success: false,
-                    message: recoveryError.message || "Google account could not be linked.",
-                });
-            }
+        // Create login session
+        return res.status(201).json(
+            await createGoogleSession(user)
+        );
 
+    } catch (error) {
+        console.error("GOOGLE REGISTRATION ERROR:", error);
+
+        if (error.code === 11000) {
             return res.status(409).json({
                 success: false,
-                message: "This email or mobile number is already linked to another account.",
+                message: "This email, Google account, or mobile number is already linked to another account.",
             });
         }
 
@@ -737,6 +813,7 @@ export const registerGoogleUser = async (req, res) => {
         });
     }
 };
+
 
 
 export const logout = async (req, res) => {
@@ -1143,8 +1220,8 @@ export const getSellerProfile = async (req, res) => {
         // ✅ 2. Query with projection + lean (FAST)
         const seller = await sellerModal
             .findOne({ userId: sellerId })
-              .populate("userId", "name email mobile avatar platformId")
-          
+            .populate("userId", "name email mobile avatar platformId")
+
             .lean();
 
         // ✅ 3. Not found check
