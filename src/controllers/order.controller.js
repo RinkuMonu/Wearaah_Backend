@@ -725,10 +725,33 @@ export const createOrder = async (req, res) => {
       );
     }
 
-    const seller = await sellerModal
+    let seller = await sellerModal
       .findById(sellerId)
       .select("_id userId")
       .session(session);
+
+    // Products/variants created by admin or seller may store User._id in sellerId
+    if (!seller) {
+      seller = await sellerModal
+        .findOne({ userId: sellerId })
+        .select("_id userId")
+        .session(session);
+    }
+
+    // Fallback to platform default seller (e.g., for superadmin-created catalog items)
+    if (!seller) {
+      seller = await sellerModal
+        .findOne({ kycStatus: "verified" })
+        .select("_id userId")
+        .session(session);
+    }
+
+    if (!seller) {
+      seller = await sellerModal
+        .findOne()
+        .select("_id userId")
+        .session(session);
+    }
 
     if (!seller) {
       throw new Error("Seller not found for selected products");
