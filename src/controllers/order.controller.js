@@ -533,8 +533,8 @@ const verifyZaakpayChecksum = (data) => {
 
 const getZaakpayGatewayUrl = () =>
   process.env.ZAAKPAY_ENVIRONMENT === "production"
-    ? "https://api.zaakpay.com/api/paymentTransact/V14"
-    : "https://zaakstaging.zaakpay.com/api/paymentTransact/V14";
+    ? "https://api.zaakpay.com/api/paymentTransact/V8"
+    : "https://zaakstaging.zaakpay.com/api/paymentTransact/V8";
 
 const getZaakpayTxnType = () => "1";
 
@@ -563,7 +563,7 @@ export const createOrder = async (req, res) => {
     }
 
     if (
-      !["COD", "UPI", "CARD", "NETBANKING", "WALLET"].includes(
+      !["COD", "UPI", "CARD", "NETBANKING", "WALLET", "ONLINE"].includes(
         paymentMethod
       )
     ) {
@@ -687,12 +687,6 @@ export const createOrder = async (req, res) => {
         );
       }
 
-      if (variant.stock < Number(item.quantity)) {
-        throw new Error(
-          `Insufficient stock for ${variant.variantTitle} - ${variant.sku}`
-        );
-      }
-
       if (!variant.productId.isdeliveryFree) {
         hasPaidDelivery = true;
       }
@@ -708,18 +702,6 @@ export const createOrder = async (req, res) => {
 
       const lineTotal = roundAmount(sellingPrice * quantity);
       totalAmount += lineTotal;
-
-      variantBulkOps.push({
-        updateOne: {
-          filter: {
-            _id: variant._id,
-            stock: { $gte: quantity },
-          },
-          update: {
-            $inc: { stock: -quantity },
-          },
-        },
-      });
 
       orderItems.push({
         productId: variant.productId._id,
@@ -804,18 +786,6 @@ export const createOrder = async (req, res) => {
       0,
       roundAmount(deliveryCharge - shippingDiscount)
     );
-
-    // Deduct stock
-    if (variantBulkOps.length) {
-      const stockResult = await ProductVariant.bulkWrite(
-        variantBulkOps,
-        { session }
-      );
-
-      if (stockResult.matchedCount !== variantBulkOps.length) {
-        throw new Error("Stock update failed. Please try again");
-      }
-    }
 
     // Update product sale count
     if (productSales.size) {
@@ -1041,8 +1011,9 @@ export const createOrder = async (req, res) => {
         returnUrl,
         txnDate: new Date().toISOString().slice(0, 10),
         txnType: getZaakpayTxnType(paymentMethod),
-        mode: process.env.ZAAKPAY_MODE || "0",
-        zpPayOption: "1",
+        mode:
+          process.env.ZAAKPAY_MODE ||
+          (process.env.ZAAKPAY_ENVIRONMENT === "production" ? "1" : "0"),
       };
 
       paymentFields.checksum = createZaakpayChecksum(
@@ -1171,6 +1142,9 @@ export const paymentCallback = async (req, res) => {
     );
 
     if (!data.orderId || !data.responseCode || !data.checksum) {
+      if (isBrowserRedirect) {
+        return res.redirect(`${frontendUrl}/checkout?payment=failed&reason=incomplete`);
+      }
       return res.status(400).json({
         success: false,
         message: "Incomplete Zaakpay callback",
@@ -1324,15 +1298,8 @@ export const paymentCallback = async (req, res) => {
         );
       }
 
-      // Restore product stock and sales count
+      // Restore product sales count
       if (order.items?.length) {
-        const variantBulk = order.items.map((item) => ({
-          updateOne: {
-            filter: { _id: item.variantId },
-            update: { $inc: { stock: item.quantity } },
-          },
-        }));
-
         const productBulk = order.items.map((item) => ({
           updateOne: {
             filter: { _id: item.productId },
@@ -1340,7 +1307,6 @@ export const paymentCallback = async (req, res) => {
           },
         }));
 
-        await ProductVariant.bulkWrite(variantBulk, { session });
         await Product.bulkWrite(productBulk, { session });
       }
 

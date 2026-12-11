@@ -123,10 +123,6 @@ export const moveToCart = async (req, res) => {
       throw new Error("Variant not found");
     }
 
-    if (variant.stock <= 0) {
-      throw new Error("Out of stock");
-    }
-
     // 🔥 3. Find or create cart
     let cart = await cartModel.findOne({ user: userId }).session(session);
 
