@@ -30,11 +30,11 @@ const userSchema = new mongoose.Schema(
 
         mobile: {
             type: Number,
-            required: true,
+            required: false,
             unique: true,
+            sparse: true,
             match: /^[6-9]\d{9}$/
         },
-
         password: {
             type: String,
             select: false
@@ -59,6 +59,10 @@ const userSchema = new mongoose.Schema(
         isActive: {
             type: Boolean,
             default: true
+        },
+        isBlocked: {
+            type: Boolean,
+            default: false
         },
 
         forceLogout: {

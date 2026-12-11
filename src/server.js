@@ -52,6 +52,10 @@ const server = http.createServer(app);
 connectDB();
 setupBullBoard(app);
 setupSwagger(app);
+console.log(
+    "GOOGLE_CLIENT_ID loaded:",
+    Boolean(process.env.GOOGLE_CLIENT_ID)
+);
 
 app.use(
     cors({

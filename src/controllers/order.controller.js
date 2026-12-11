@@ -16,6 +16,39 @@ import WalletTransactionModal from "../models/WalletTransaction.modal.js";
 import Coupon from "../models/coupon.model.js";
 import CouponUsage from "../models/CouponUsage.model.js";
 
+export const checkSellerDebug = async (req, res) => {
+  try {
+    const productId = "6b1908d9eac29ebb24305783";
+
+    const product = await Product.findById(productId)
+      .select("_id name sellerId")
+      .lean();
+
+    const variants = await ProductVariant.find({ productId })
+      .select("_id variantTitle sellerId")
+      .lean();
+
+    const sellers = await sellerModal.find({})
+      .select("_id userId shopName")
+      .limit(100)
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      product,
+      variants,
+      sellers
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+
 // =====================================================
 // COMMON HELPERS
 // =====================================================
@@ -639,6 +672,10 @@ export const createOrder = async (req, res) => {
     let totalAmount = 0;
     let hasPaidDelivery = false;
     let sellerId = null;
+    let seller = null;
+
+    // Cache resolved sellers to avoid repeated database queries
+    const sellerCache = new Map();
 
     for (const item of items) {
       const variant = variantMap.get(item.variant.toString());
@@ -647,13 +684,62 @@ export const createOrder = async (req, res) => {
         throw new Error("Product or variant not found");
       }
 
-      if (!sellerId) sellerId = variant.sellerId;
+      // ==========================================
+      // BACKWARD-COMPATIBLE SELLER VALIDATION
+      // Supports both Seller profile ID and User ID
+      // ==========================================
 
-      if (sellerId.toString() !== variant.sellerId.toString()) {
+      if (!variant.sellerId) {
+        throw new Error(
+          `Seller ID missing for product: ${variant.variantTitle}`
+        );
+      }
+
+      const rawSellerId = variant.sellerId.toString();
+
+      let variantSeller = sellerCache.get(rawSellerId);
+
+      if (!variantSeller) {
+        // First check Seller profile _id
+        variantSeller = await sellerModal
+          .findById(variant.sellerId)
+          .select("_id userId")
+          .session(session);
+
+        // If not found, check whether User _id was saved
+        if (!variantSeller) {
+          variantSeller = await sellerModal
+            .findOne({ userId: variant.sellerId })
+            .select("_id userId")
+            .session(session);
+        }
+
+        if (variantSeller) {
+          sellerCache.set(rawSellerId, variantSeller);
+        }
+      }
+
+      if (!variantSeller) {
+        throw new Error(
+          `Seller not found for variant: ${variant.variantTitle}. Seller ID: ${rawSellerId}`
+        );
+      }
+
+      // Compare actual Seller profile IDs
+      if (!sellerId) {
+        sellerId = variantSeller._id;
+        seller = variantSeller;
+      } else if (
+        sellerId.toString() !== variantSeller._id.toString()
+      ) {
         throw new Error(
           "Multiple shop products in one order are not allowed"
         );
       }
+
+      // ==========================================
+      // PRODUCT VALIDATION
+      // ==========================================
 
       if (
         variant.status !== "approved" ||
@@ -725,11 +811,7 @@ export const createOrder = async (req, res) => {
       );
     }
 
-    const seller = await sellerModal
-      .findById(sellerId)
-      .select("_id userId")
-      .session(session);
-
+    // Seller is already resolved inside the loop
     if (!seller) {
       throw new Error("Seller not found for selected products");
     }
@@ -900,7 +982,6 @@ export const createOrder = async (req, res) => {
       platformCommission,
       sellerAmount,
 
-      // Save coupon details in order
       coupon: appliedCoupon
         ? {
           code: appliedCoupon.code,
@@ -916,8 +997,7 @@ export const createOrder = async (req, res) => {
 
     await order.save({ session });
 
-    // Record coupon usage for COD and immediately paid orders.
-    // Zaakpay coupon usage is recorded only after successful callback.
+    // Record coupon usage for COD and immediately paid orders
     if (
       appliedCoupon &&
       (paymentMethod === "COD" || isImmediatelyPaid)
@@ -946,7 +1026,6 @@ export const createOrder = async (req, res) => {
         );
       }
 
-      // Zaakpay amount is in paise
       const amountInPaise = String(
         Math.round(Number(gatewayAmount) * 100)
       );
@@ -1077,6 +1156,7 @@ export const createOrder = async (req, res) => {
     });
   }
 };
+
 
 // =====================================================
 // ZAAKPAY PAYMENT CALLBACK
@@ -2505,6 +2585,51 @@ export const updateOrderStatus = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: error.message,
+    });
+  }
+};
+export const repairProductSeller = async (req, res) => {
+  try {
+    const productId = "6b1908d9eac29ebb24305783";
+    const sellerId = "6b0d1f16d91e331b60501796";
+
+    const seller = await sellerModal.findById(sellerId);
+
+    if (!seller) {
+      return res.status(404).json({
+        success: false,
+        message: "Wearaah seller not found"
+      });
+    }
+
+    const product = await Product.findById(productId);
+
+    if (!product) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found"
+      });
+    }
+
+    product.sellerId = seller._id;
+    await product.save();
+
+    const result = await ProductVariant.updateMany(
+      { productId },
+      { $set: { sellerId: seller._id } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Product and variants seller updated successfully",
+      productSellerId: product.sellerId,
+      updatedVariants: result.modifiedCount
+    });
+
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message
     });
   }
 };
