@@ -482,21 +482,53 @@ const verifyZaakpayChecksum = (data) => {
 
   if (!secretKey || !data?.checksum) return false;
 
-  const expected = createZaakpayChecksum(
-    data,
-    ZAAKPAY_RESPONSE_CHECKSUM_FIELDS,
-    secretKey
-  );
-
   const received = String(data.checksum).trim().toLowerCase();
-
-  const expectedBuffer = Buffer.from(expected, "hex");
   const receivedBuffer = Buffer.from(received, "hex");
+  if (!receivedBuffer.length) return false;
 
-  return (
-    expectedBuffer.length === receivedBuffer.length &&
-    crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
-  );
+  const matchesChecksumString = (checksumString) => {
+    const expected = crypto
+      .createHmac("sha256", secretKey)
+      .update(checksumString, "utf8")
+      .digest("hex");
+    const expectedBuffer = Buffer.from(expected, "hex");
+    return (
+      expectedBuffer.length === receivedBuffer.length &&
+      crypto.timingSafeEqual(expectedBuffer, receivedBuffer)
+    );
+  };
+
+  // 1. Documented ordered response fields with trailing '&'
+  const orderedString = ZAAKPAY_RESPONSE_CHECKSUM_FIELDS
+    .filter(
+      (key) =>
+        data[key] !== undefined &&
+        data[key] !== null &&
+        String(data[key]) !== ""
+    )
+    .map((key) => `${key}=${data[key]}&`)
+    .join("");
+  if (matchesChecksumString(orderedString)) return true;
+
+  // 2. Alphabetically sorted non-empty response keys (with and without trailing '&')
+  const sortedPairs = Object.keys(data)
+    .filter(
+      (key) =>
+        key !== "checksum" &&
+        data[key] !== undefined &&
+        data[key] !== null &&
+        String(data[key]) !== ""
+    )
+    .sort()
+    .map((key) => `${key}=${data[key]}`);
+
+  if (sortedPairs.length > 0) {
+    if (matchesChecksumString(`${sortedPairs.join("&")}&`)) return true;
+    if (matchesChecksumString(sortedPairs.join("&"))) return true;
+  }
+
+  console.error("Zaakpay checksum mismatch. Callback keys:", Object.keys(data));
+  return false;
 };
 
 const getZaakpayGatewayUrl = () =>
@@ -504,16 +536,7 @@ const getZaakpayGatewayUrl = () =>
     ? "https://api.zaakpay.com/api/paymentTransact/V14"
     : "https://zaakstaging.zaakpay.com/api/paymentTransact/V14";
 
-const getZaakpayTxnType = (paymentMethod) => {
-  const txnTypes = {
-    CARD: "11",
-    NETBANKING: "12",
-    WALLET: "13",
-    UPI: "14",
-  };
-
-  return txnTypes[paymentMethod] || "1";
-};
+const getZaakpayTxnType = () => "1";
 
 // =====================================================
 // CREATE ORDER
@@ -961,7 +984,9 @@ export const createOrder = async (req, res) => {
       const merchantIdentifier = process.env.ZAAKPAY_MERCHANT_CODE;
       const secretKey = process.env.ZAAKPAY_SECRET_KEY;
       const returnUrl =
-        process.env.PAYIN_CALLBACK_URL || process.env.CALLBACK_URL;
+        process.env.PAYIN_CALLBACK_URL ||
+        process.env.CALLBACK_URL ||
+        `${req.protocol}://${req.get("host")}/api/order/paymentCallback`;
 
       if (!merchantIdentifier || !secretKey || !returnUrl) {
         throw new Error(
@@ -992,14 +1017,29 @@ export const createOrder = async (req, res) => {
         );
       }
 
+      const firstName = String(
+        shippingAddress?.fullName || req.user?.name || "Customer"
+      )
+        .trim()
+        .split(/\s+/)[0]
+        .slice(0, 50);
+      const phoneDigits = String(
+        shippingAddress?.mobile || req.user?.mobile || ""
+      )
+        .replace(/\D/g, "")
+        .slice(-10);
+
       const paymentFields = {
         amount: amountInPaise,
         buyerEmail: req.user.email || "test@example.com",
+        buyerFirstName: firstName || "Customer",
+        ...(phoneDigits ? { buyerPhoneNumber: phoneDigits } : {}),
         currency: "INR",
         merchantIdentifier,
         orderId: pgOrderId,
         productDescription: "Wearaah Order Payment",
         returnUrl,
+        txnDate: new Date().toISOString().slice(0, 10),
         txnType: getZaakpayTxnType(paymentMethod),
         mode: process.env.ZAAKPAY_MODE || "0",
         zpPayOption: "1",
@@ -1109,7 +1149,21 @@ export const paymentCallback = async (req, res) => {
   let session;
 
   try {
-    const data = req.body || {};
+    const data =
+      req.body && Object.keys(req.body).length > 0 ? req.body : req.query || {};
+
+    const isBrowserRedirect = Boolean(
+      req.headers.accept?.includes("text/html") ||
+        req.method === "GET" ||
+        req.headers["content-type"]?.includes("application/x-www-form-urlencoded")
+    );
+    const isLocalRequest =
+      (req.get("host") || "").includes("localhost") ||
+      (req.get("host") || "").includes("127.0.0.1");
+    const frontendUrl = (
+      process.env.FRONTEND_URL ||
+      (isLocalRequest ? "http://localhost:5173" : "https://wearaah.com")
+    ).replace(/\/+$/, "");
 
     console.log(
       "Zaakpay callback received for order:",
@@ -1127,6 +1181,10 @@ export const paymentCallback = async (req, res) => {
       console.error(
         "Zaakpay callback checksum verification failed"
       );
+
+      if (isBrowserRedirect) {
+        return res.redirect(`${frontendUrl}/checkout?payment=failed&reason=checksum`);
+      }
 
       return res.status(400).json({
         success: false,
@@ -1160,9 +1218,19 @@ export const paymentCallback = async (req, res) => {
       await session.endSession();
       session = null;
 
+      if (isBrowserRedirect) {
+        return res.redirect(
+          order.paymentStatus === "paid"
+            ? `${frontendUrl}/order-success?orderId=${order._id}`
+            : `${frontendUrl}/checkout?payment=failed&orderId=${order._id}`
+        );
+      }
+
       return res.status(200).json({
         success: true,
         message: "Payment callback already processed",
+        orderId: order._id,
+        orderNumber: order.orderNumber,
       });
     }
 
@@ -1309,11 +1377,21 @@ export const paymentCallback = async (req, res) => {
     await session.endSession();
     session = null;
 
+    if (isBrowserRedirect) {
+      return res.redirect(
+        isSuccess
+          ? `${frontendUrl}/order-success?orderId=${order._id}`
+          : `${frontendUrl}/checkout?payment=failed&orderId=${order._id}`
+      );
+    }
+
     return res.status(200).json({
       success: true,
       message: isSuccess
         ? "Zaakpay payment successful"
         : "Zaakpay payment failed; order balances and stock restored",
+      orderId: order._id,
+      orderNumber: order.orderNumber,
     });
   } catch (error) {
     console.error(
