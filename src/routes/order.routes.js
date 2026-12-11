@@ -1,4 +1,6 @@
+
 import express from "express";
+
 import {
   createOrder,
   getOrderById,
@@ -11,17 +13,30 @@ import {
   getAllOrders,
   cancelOrder,
   paymentCallback,
-  getMyTransactions
+  getMyTransactions,
+  checkSellerDebug,
+  updateOrderStatus,
+  repairProductSeller
 } from "../controllers/order.controller.js";
+
 import { protect } from "../middlewares/auth.middleware.js";
-import { isBothRole, isSeller, isSuperAdmin } from "../middlewares/role.middleware.js";
+
 import {
-  updateOrderStatus
-} from "../controllers/order.controller.js";
+  isBothRole,
+  isSuperAdmin
+} from "../middlewares/role.middleware.js";
 
 const router = express.Router();
 
-// User
+router.get("/debug-seller", protect, isSuperAdmin, checkSellerDebug);
+
+router.patch(
+  "/repair-product-seller",
+  protect,
+  isSuperAdmin,
+  repairProductSeller
+);
+
 router.post("/", protect, createOrder);
 router.post("/paymentCallback", paymentCallback);
 router.get("/paymentCallback", paymentCallback);
@@ -31,18 +46,11 @@ router.get("/my-transactions", protect, getMyTransactions); // customer payment 
 router.get("/myAll", protect, isBothRole, getAllOrders); // admin and seller
 // seller get unseen order//
 router.get("/unseen", protect, isBothRole, getUnseenOrders);
-// get order by id?
-// seller route
 router.put("/mark-seen", protect, markOrdersSeen);
 router.put("/offlinePurchase", protect, OfflinePurchaseInvoiceGen);
-router.patch("/seller/accept/:orderId", protect, acceptOrderBySeller)
-router.patch(
-  "/:orderId/status",
-  protect,
-  updateOrderStatus
-);
+router.patch("/seller/accept/:orderId", protect, acceptOrderBySeller);
+router.patch("/:orderId/status", protect, updateOrderStatus);
 
-// admin route
 router.get("/:id", protect, getOrderById);
 router.delete("/:id", protect, isSuperAdmin, deleteOrder);
 

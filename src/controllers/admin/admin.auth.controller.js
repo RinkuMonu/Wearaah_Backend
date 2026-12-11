@@ -4,13 +4,12 @@ import jwt from "jsonwebtoken";
 import userModal from "../../models/roleWiseModal/user.modal.js";
 
 // ======================================
-// ADMIN LOGIN
+// ADMIN LOGIN WITH EMAIL & PASSWORD
 // ======================================
 export const adminLogin = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        // Check required fields
         if (!email || !password) {
             return res.status(400).json({
                 success: false,
@@ -18,7 +17,6 @@ export const adminLogin = async (req, res) => {
             });
         }
 
-        // Find admin by email
         const admin = await userModal
             .findOne({
                 email: email.toLowerCase().trim(),
@@ -33,7 +31,6 @@ export const adminLogin = async (req, res) => {
             });
         }
 
-        // Check account status
         if (!admin.isActive || admin.forceLogout) {
             return res.status(403).json({
                 success: false,
@@ -41,7 +38,6 @@ export const adminLogin = async (req, res) => {
             });
         }
 
-        // Verify password
         const isPasswordCorrect = await admin.comparePassword(password);
 
         if (!isPasswordCorrect) {
@@ -51,10 +47,8 @@ export const adminLogin = async (req, res) => {
             });
         }
 
-        // Generate session ID
         const sessionId = crypto.randomUUID();
 
-        // Generate JWT token
         const token = jwt.sign(
             {
                 id: admin._id,
@@ -66,7 +60,6 @@ export const adminLogin = async (req, res) => {
             { expiresIn: "7d" }
         );
 
-        // Update last login
         admin.lastLogin = new Date();
         admin.sessionId = sessionId;
         admin.forceLogout = false;
@@ -84,13 +77,13 @@ export const adminLogin = async (req, res) => {
                 role: admin.role,
             },
         });
+
     } catch (error) {
-        console.log("Admin Login Error:", error);
+        console.error("ADMIN LOGIN ERROR:", error);
 
         return res.status(500).json({
             success: false,
             message: "Internal server error",
-            error: error.message,
         });
     }
 };
@@ -105,8 +98,9 @@ export const getAdminProfile = async (req, res) => {
             message: "Admin profile fetched successfully",
             admin: req.user,
         });
+
     } catch (error) {
-        console.log("Admin Profile Error:", error);
+        console.error("ADMIN PROFILE ERROR:", error);
 
         return res.status(500).json({
             success: false,

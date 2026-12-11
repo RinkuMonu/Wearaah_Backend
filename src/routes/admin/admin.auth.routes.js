@@ -11,7 +11,7 @@ import {
 
 const router = express.Router();
 
-// Admin Login
+// Admin Email and Password Login
 router.post("/login", adminLogin);
 
 // Admin Profile

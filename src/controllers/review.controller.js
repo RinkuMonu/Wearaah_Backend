@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import orderModal from "../models/order.modal.js";
 import productVariantModel from "../models/productVariant.model.js";
@@ -5,18 +6,24 @@ import Review from "../models/review.model.js";
 import productQueue from "../queues/productQueues/product.queue.js";
 
 
+// CREATE REVIEW
 export const createReview = async (req, res) => {
   try {
     const userId = req.user.id;
     const { variantId, rating = 0, title, comment, ratingBreakdown } = req.body;
 
-    // 🔥 1. Validation
-    if (!variantId || !rating || !title) {
+    // Temporary testing flag
+    const TEST_REVIEW_WITHOUT_ORDER =
+      process.env.TEST_REVIEW_WITHOUT_ORDER === "true";
+
+    // 1. Validation
+    if (!variantId || !rating || !comment?.trim()) {
       return res.status(400).json({
         success: false,
-        message: "rating, and title are required"
+        message: "variantId, rating and comment are required"
       });
     }
+
     if (ratingBreakdown) {
       const { quality, fit, valueForMoney } = ratingBreakdown;
 
@@ -32,6 +39,7 @@ export const createReview = async (req, res) => {
         return res.status(400).json({ message: "Invalid value rating" });
       }
     }
+
     if (rating < 1 || rating > 5) {
       return res.status(400).json({
         success: false,
@@ -39,7 +47,17 @@ export const createReview = async (req, res) => {
       });
     }
 
-    const variant = await productVariantModel.findById(variantId).select("productId").lean();
+    if (!mongoose.Types.ObjectId.isValid(variantId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid variantId"
+      });
+    }
+
+    const variant = await productVariantModel
+      .findById(variantId)
+      .select("productId")
+      .lean();
 
     if (!variant) {
       return res.status(404).json({
@@ -47,43 +65,56 @@ export const createReview = async (req, res) => {
         message: "Variant not found"
       });
     }
+
     const productId = variant.productId;
-    const order = await orderModal.findOne({
-      customerId: userId,
-      orderStatus: "delivered",
-      "items.variantId": new mongoose.Types.ObjectId(variantId)
-    }).select("_id").sort({ createdAt: -1 }).lean();
 
-    if (!order) {
-      return res.status(400).json({
-        success: false,
-        message: "You can only review purchased & delivered items"
-      });
+    // 2. Order validation
+    let order = null;
+
+    if (!TEST_REVIEW_WITHOUT_ORDER) {
+      order = await orderModal.findOne({
+        customerId: userId,
+        orderStatus: "delivered",
+        "items.variantId": new mongoose.Types.ObjectId(variantId)
+      })
+        .select("_id")
+        .sort({ createdAt: -1 })
+        .lean();
+
+      if (!order) {
+        return res.status(400).json({
+          success: false,
+          message: "You can only review purchased & delivered items"
+        });
+      }
+
+      const existingReview = await Review.findOne({
+        userId,
+        variantId,
+        orderId: order._id
+      }).select("_id").lean();
+
+      if (existingReview) {
+        return res.status(400).json({
+          success: false,
+          message: "You already reviewed this item"
+        });
+      }
     }
 
-    const existingReview = await Review.findOne({
-      userId,
-      variantId,
-      orderId: order._id
-    }).select("_id").lean();
-
-    if (existingReview) {
-      return res.status(400).json({
-        success: false,
-        message: "You already reviewed this item"
-      });
-    }
+    // 3. Review images
     let rvImages = [];
+
     if (req.files && req.files.length > 0) {
-      rvImages = req.files.map(file => `/uploads/${file.filename}`)
+      rvImages = req.files.map(file => `/uploads/${file.filename}`);
     }
 
-
+    // 4. Create review
     const review = await Review.create({
       userId,
       productId,
       variantId,
-      orderId: order._id,
+      orderId: order?._id || null,
       rating,
       title,
       comment,
@@ -91,14 +122,19 @@ export const createReview = async (req, res) => {
       ratingBreakdown: ratingBreakdown || {}
     });
 
-    await productQueue.add("product_update_rating", {
-      productId,
-      rating
-    }, {
-      jobId: `productRate-${review._id}`
-    });
+    // 5. Update product rating
+    await productQueue.add(
+      "product_update_rating",
+      {
+        productId,
+        rating
+      },
+      {
+        jobId: `productRate-${review._id}`
+      }
+    );
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Review submitted successfully",
       review
@@ -110,7 +146,7 @@ export const createReview = async (req, res) => {
     if (error.code === 11000) {
       return res.status(400).json({
         success: false,
-        message: "Duplicate review"
+        message: "Duplicate review. This item has already been reviewed."
       });
     }
 
@@ -121,7 +157,8 @@ export const createReview = async (req, res) => {
   }
 };
 
-//get self reviews
+
+// GET MY REVIEWS
 export const getMyReviews = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -148,15 +185,11 @@ export const getMyReviews = async (req, res) => {
 };
 
 
-
-
-// get by variant id 
-
+// GET REVIEWS BY VARIANT ID
 export const getReviewsByVariant = async (req, res) => {
   try {
     const { variantId, page = 1, limit = 10 } = req.query;
 
-    // 🔥 1. Validation
     if (!variantId) {
       return res.status(400).json({
         success: false,
@@ -171,25 +204,24 @@ export const getReviewsByVariant = async (req, res) => {
       });
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
+    const pageNumber = Math.max(1, Number(page) || 1);
+    const limitNumber = Math.min(100, Math.max(1, Number(limit) || 10));
+    const skip = (pageNumber - 1) * limitNumber;
 
-    // 🔥 2. Get reviews + stats (single aggregation = fast 🚀)
     const result = await Review.aggregate([
       {
         $match: {
-          variantId: new mongoose.Types.ObjectId(variantId)
+          variantId: new mongoose.Types.ObjectId(variantId),
+          isActive: true,
+          moderationStatus: "approved"
         }
       },
-
       {
         $facet: {
-          // 📦 reviews data
           reviews: [
             { $sort: { createdAt: -1 } },
             { $skip: skip },
-            { $limit: Number(limit) },
-
-            // 👤 user details
+            { $limit: limitNumber },
             {
               $lookup: {
                 from: "users",
@@ -204,13 +236,12 @@ export const getReviewsByVariant = async (req, res) => {
                 preserveNullAndEmptyArrays: true
               }
             },
-
             {
               $project: {
                 rating: 1,
                 comment: 1,
                 title: 1,
-                images: 1,
+                rvImages: 1,
                 likes: 1,
                 dislikes: 1,
                 ratingBreakdown: 1,
@@ -220,15 +251,12 @@ export const getReviewsByVariant = async (req, res) => {
               }
             }
           ],
-
-          // 📊 stats
           stats: [
             {
               $group: {
                 _id: null,
                 avgRating: { $avg: "$rating" },
                 totalReviews: { $sum: 1 },
-
                 avgQuality: { $avg: "$ratingBreakdown.quality" },
                 avgFit: { $avg: "$ratingBreakdown.fit" },
                 avgValue: { $avg: "$ratingBreakdown.valueForMoney" }
@@ -239,23 +267,25 @@ export const getReviewsByVariant = async (req, res) => {
       }
     ]);
 
-    const reviews = result[0].reviews;
-    const stats = result[0].stats[0] || {
+    const reviews = result[0]?.reviews || [];
+    const stats = result[0]?.stats[0] || {
       avgRating: 0,
-      totalReviews: 0
+      totalReviews: 0,
+      avgQuality: 0,
+      avgFit: 0,
+      avgValue: 0
     };
 
     res.json({
       success: true,
       reviews,
       stats,
-      page: Number(page),
-      limit: Number(limit)
+      page: pageNumber,
+      limit: limitNumber
     });
 
   } catch (error) {
     console.error("Get Reviews Error:", error);
-
     res.status(500).json({
       success: false,
       message: error.message
@@ -263,7 +293,8 @@ export const getReviewsByVariant = async (req, res) => {
   }
 };
 
-// get user order review in profile 
+
+// GET REVIEW BY ORDER ID
 export const getReviewsByOrder = async (req, res) => {
   try {
     const { orderId } = req.query;
@@ -271,17 +302,19 @@ export const getReviewsByOrder = async (req, res) => {
     if (!orderId) {
       return res.status(400).json({
         success: false,
-        message: "variantId is required"
+        message: "orderId is required"
       });
     }
 
     if (!mongoose.Types.ObjectId.isValid(orderId)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid variantId"
+        message: "Invalid orderId"
       });
     }
-    const review = await Review.findOne({ orderId: orderId }).populate("userId", "name email mobile")
+
+    const review = await Review.findOne({ orderId })
+      .populate("userId", "name email mobile");
 
     return res.json({
       success: true,
@@ -290,7 +323,6 @@ export const getReviewsByOrder = async (req, res) => {
 
   } catch (error) {
     console.error("Get Reviews Error:", error);
-
     res.status(500).json({
       success: false,
       message: error.message
@@ -299,9 +331,7 @@ export const getReviewsByOrder = async (req, res) => {
 };
 
 
-
-
-// like dislike toggle 
+// LIKE / DISLIKE TOGGLE
 export const toggleReaction = async (req, res) => {
   try {
     const userId = new mongoose.Types.ObjectId(req.user.id);
@@ -309,7 +339,17 @@ export const toggleReaction = async (req, res) => {
     const { action } = req.body;
 
     if (!["like", "dislike"].includes(action)) {
-      return res.status(400).json({ success: false, message: "Invalid action" });
+      return res.status(400).json({
+        success: false,
+        message: "Invalid action"
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(reviewId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid reviewId"
+      });
     }
 
     let update = {};
@@ -370,6 +410,13 @@ export const toggleReaction = async (req, res) => {
       { new: true }
     );
 
+    if (!updated) {
+      return res.status(404).json({
+        success: false,
+        message: "Review not found"
+      });
+    }
+
     res.json({
       success: true,
       likes: updated.likes,
@@ -380,20 +427,20 @@ export const toggleReaction = async (req, res) => {
 
   } catch (error) {
     console.error("Reaction Error:", error);
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
   }
 };
 
 
-
-// update review
-
+// UPDATE REVIEW
 export const updateReview = async (req, res) => {
   try {
     const userId = req.user.id;
     const { reviewId } = req.params;
     const { rating, comment, title, ratingBreakdown } = req.body;
-    console.log("Update Review Request:", { userId, reviewId, rating, comment, title, ratingBreakdown });
 
     if (!mongoose.Types.ObjectId.isValid(reviewId)) {
       return res.status(400).json({
@@ -411,7 +458,6 @@ export const updateReview = async (req, res) => {
       });
     }
 
-    // 🔐 Ownership check
     if (review.userId.toString() !== userId.toString()) {
       return res.status(403).json({
         success: false,
@@ -419,34 +465,45 @@ export const updateReview = async (req, res) => {
       });
     }
 
-    // ⭐ validation
-    if (rating && (rating < 1 || rating > 5)) {
+    if (rating !== undefined && (rating < 1 || rating > 5)) {
       return res.status(400).json({
         success: false,
         message: "Rating must be between 1 to 5"
       });
     }
+
     if (ratingBreakdown) {
       const { quality, fit, valueForMoney } = ratingBreakdown;
 
-      if (quality && (quality < 1 || quality > 5)) {
-        return res.status(400).json({ success: false, message: "Invalid quality rating" });
+      if (quality !== undefined && (quality < 1 || quality > 5)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid quality rating"
+        });
       }
 
-      if (fit && (fit < 1 || fit > 5)) {
-        return res.status(400).json({ success: false, message: "Invalid fit rating" });
+      if (fit !== undefined && (fit < 1 || fit > 5)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid fit rating"
+        });
       }
 
-      if (valueForMoney && (valueForMoney < 1 || valueForMoney > 5)) {
-        return res.status(400).json({ success: false, message: "Invalid value rating" });
+      if (valueForMoney !== undefined && (valueForMoney < 1 || valueForMoney > 5)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid value rating"
+        });
       }
     }
 
-    // 🔥 update fields (only if provided)
-    if (rating) review.rating = rating;
-    if (comment) review.comment = comment;
-    if (title) review.title = title;
-    if (ratingBreakdown) review.ratingBreakdown = ratingBreakdown;
+    if (rating !== undefined) review.rating = rating;
+    if (comment !== undefined) review.comment = comment;
+    if (title !== undefined) review.title = title;
+    if (ratingBreakdown !== undefined) {
+      review.ratingBreakdown = ratingBreakdown;
+    }
+
     await review.save();
 
     res.json({
@@ -465,8 +522,7 @@ export const updateReview = async (req, res) => {
 };
 
 
-//delet review
-
+// DELETE REVIEW (SOFT DELETE)
 export const deleteReview = async (req, res) => {
   try {
     const userId = req.user.id;
@@ -488,7 +544,6 @@ export const deleteReview = async (req, res) => {
       });
     }
 
-    // 🔐 Ownership check
     if (review.userId.toString() !== userId.toString()) {
       return res.status(403).json({
         success: false,
@@ -496,7 +551,6 @@ export const deleteReview = async (req, res) => {
       });
     }
 
-    // 🔥 Soft delete
     review.isActive = false;
     await review.save();
 
@@ -514,7 +568,10 @@ export const deleteReview = async (req, res) => {
   }
 };
 
+
 /* ================= ADMIN REVIEWS ================= */
+
+// GET ALL REVIEWS (ADMIN)
 export const getAllReviewsAdmin = async (req, res) => {
   try {
     const reviews = await Review.find()
@@ -524,45 +581,88 @@ export const getAllReviewsAdmin = async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
-    res.json({ success: true, reviews });
+    res.json({
+      success: true,
+      reviews
+    });
+
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
   }
 };
 
+
+// UPDATE REVIEW STATUS (ADMIN)
 export const updateReviewStatusAdmin = async (req, res) => {
   try {
     const { reviewId } = req.params;
     const { status } = req.body;
+
+    if (!["pending", "approved", "rejected"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid moderation status"
+      });
+    }
+
     const isActive = status === "approved";
 
     const review = await Review.findByIdAndUpdate(
       reviewId,
       { isActive, moderationStatus: status },
-      { new: true }
+      { new: true, runValidators: true }
     )
       .populate("userId", "name email")
       .populate("productId", "name")
       .populate("orderId", "orderNumber");
 
     if (!review) {
-      return res.status(404).json({ success: false, message: "Review not found" });
+      return res.status(404).json({
+        success: false,
+        message: "Review not found"
+      });
     }
-    res.json({ success: true, review });
+
+    res.json({
+      success: true,
+      review
+    });
+
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
   }
 };
 
+
+// DELETE REVIEW (ADMIN)
 export const deleteReviewAdmin = async (req, res) => {
   try {
     const { reviewId } = req.params;
+
     const review = await Review.findByIdAndDelete(reviewId);
+
     if (!review) {
-      return res.status(404).json({ success: false, message: "Review not found" });
+      return res.status(404).json({
+        success: false,
+        message: "Review not found"
+      });
     }
-    res.json({ success: true, message: "Review deleted permanently" });
+
+    res.json({
+      success: true,
+      message: "Review deleted permanently"
+    });
+
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
+    res.status(500).json({
+      success: false,
+      message: error.message
+    });
   }
 };

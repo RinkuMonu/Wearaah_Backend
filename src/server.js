@@ -28,6 +28,9 @@ import matrixDashboard from "./routes/matrix.dashboard.js";
 import leadrouter from "./routes/leadControl.route.js";
 import orderQueue from "./queues/orderQueues/order.queue.js";
 import walletTrancation from "./routes/ReportsRoute/report.route.js";
+
+import Seller from "./models/roleWiseModal/seller.modal.js";
+
 import addresRouter from "./routes/address.router.js";
 import withdrawalReq from "./routes/withdrawal.routes.js";
 import adminAuthRoutes from "./routes/admin/admin.auth.routes.js";
@@ -50,6 +53,10 @@ const server = http.createServer(app);
 connectDB();
 setupBullBoard(app);
 setupSwagger(app);
+console.log(
+    "GOOGLE_CLIENT_ID loaded:",
+    Boolean(process.env.GOOGLE_CLIENT_ID)
+);
 
 app.use(
     cors({
@@ -169,6 +176,31 @@ app.use((err, req, res, next) => {
 export default app;
 
 const PORT = process.env.PORT || 5001;
+app.get("/api/debug/seller/:id", async (req, res) => {
+    try {
+        const id = req.params.id;
+
+        const byId = await Seller.findById(id)
+            .select("_id userId shopName");
+
+        const byUserId = await Seller.findOne({ userId: id })
+            .select("_id userId shopName");
+
+        return res.status(200).json({
+            success: true,
+            searchedId: id,
+            sellerFoundBySellerId: byId,
+            sellerFoundByUserId: byUserId
+        });
+
+    } catch (error) {
+        return res.status(500).json({
+            success: false,
+            message: error.message
+        });
+    }
+});
+
 server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
 });
