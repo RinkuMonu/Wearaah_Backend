@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import ProductCombo from "../../models/productCombo.model.js";
 import Product from "../../models/product.model.js";
+import ProductVariant from "../../models/productVariant.model.js";
 
 // Generate unique slug
 const generateSlug = async (name, excludeId = null) => {
@@ -305,6 +306,80 @@ export const deleteProductCombo = async (req, res) => {
     } catch (error) {
         console.error("Delete Combo Error:", error);
 
+        return res.status(500).json({
+            success: false,
+            message: error.message,
+        });
+    }
+};
+
+// PUBLIC: GET ACTIVE PRODUCT COMBOS FOR WEBSITE
+export const getPublicProductCombos = async (_req, res) => {
+    try {
+        const combos = await ProductCombo.find({ isActive: true })
+            .populate(
+                "products",
+                "name slug productImage colorVariants isActive"
+            )
+            .sort({ createdAt: -1 })
+            .lean();
+
+        const validCombos = combos.filter(
+            (c) =>
+                Array.isArray(c.products) &&
+                c.products.length === 2 &&
+                c.products.every((p) => p && p.isActive !== false)
+        );
+
+        const productIds = Array.from(
+            new Set(
+                validCombos.flatMap((c) =>
+                    c.products.map((p) => String(p._id))
+                )
+            )
+        );
+
+        const variants = productIds.length
+            ? await ProductVariant.find({
+                  productId: { $in: productIds },
+                  isActive: true,
+              })
+                  .select("productId pricing attributes stock sku")
+                  .lean()
+            : [];
+
+        const variantMap = new Map();
+        for (const v of variants) {
+            const key = String(v.productId);
+            if (!variantMap.has(key)) {
+                variantMap.set(key, v);
+            }
+        }
+
+        const enrichedCombos = validCombos.map((c) => ({
+            ...c,
+            products: c.products.map((p) => {
+                const v = variantMap.get(String(p._id));
+                const sellingPrice = Number(v?.pricing?.sellingPrice ?? 0);
+                const mrp = Number(v?.pricing?.mrp ?? sellingPrice);
+                return {
+                    ...p,
+                    variantId: v?._id || null,
+                    price: sellingPrice,
+                    mrp,
+                    size: v?.attributes?.size || "",
+                    color: v?.attributes?.color || "",
+                };
+            }),
+        }));
+
+        return res.status(200).json({
+            success: true,
+            count: enrichedCombos.length,
+            combos: enrichedCombos,
+        });
+    } catch (error) {
+        console.error("Get Public Combos Error:", error);
         return res.status(500).json({
             success: false,
             message: error.message,

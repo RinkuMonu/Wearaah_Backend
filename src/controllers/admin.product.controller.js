@@ -234,16 +234,29 @@ export const createProduct = async (req, res) => {
       });
     }
 
+    const isAdminUser = ["superadmin", "admin"].includes(
+      String(req.user?.role || "").toLowerCase()
+    );
     let seller;
 
     if (
-      String(req.user?.role || "").toLowerCase() === "superadmin" &&
+      isAdminUser &&
       req.body.sellerId &&
       mongoose.isValidObjectId(req.body.sellerId)
     ) {
       seller = await sellerModal.findById(req.body.sellerId).select("_id");
     } else {
       seller = await getSellerForUser(userId);
+    }
+
+    if (!seller && isAdminUser) {
+      seller = await sellerModal.findOne().sort({ createdAt: 1 }).select("_id");
+      if (!seller) {
+        seller = await sellerModal.create({
+          userId,
+          shopName: "Wearaah Official",
+        });
+      }
     }
 
     if (!seller) {
