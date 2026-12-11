@@ -2678,3 +2678,133 @@ export const getMyTransactions = async (req, res) => {
     return res.status(500).json({ success: false, message: error.message });
   }
 };
+
+// =====================================================
+// DEBUG: CHECK SELLER ASSIGNMENT ON ORDERS
+// =====================================================
+
+export const checkSellerDebug = async (req, res) => {
+  try {
+    const { limit = 20, page = 1 } = req.query;
+    const { pageNumber, pageSize, skip } = buildPagination(page, limit);
+
+    const orders = await Order.find({})
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(pageSize)
+      .select("orderNumber sellerId sellerUserId customerId orderStatus paymentStatus createdAt")
+      .lean();
+
+    const totalCount = await Order.countDocuments({});
+
+    const rows = orders.map((o) => ({
+      orderId: o._id,
+      orderNumber: o.orderNumber,
+      sellerId: o.sellerId,
+      sellerUserId: o.sellerUserId,
+      customerId: o.customerId,
+      orderStatus: o.orderStatus,
+      paymentStatus: o.paymentStatus,
+      sellerIdMissing: !o.sellerId,
+      sellerUserIdMissing: !o.sellerUserId,
+      createdAt: o.createdAt,
+    }));
+
+    return res.status(200).json({
+      success: true,
+      totalCount,
+      pagination: {
+        page: pageNumber,
+        limit: pageSize,
+        totalPages: Math.max(1, Math.ceil(totalCount / pageSize)),
+      },
+      orders: rows,
+    });
+  } catch (error) {
+    console.error("checkSellerDebug error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// =====================================================
+// REPAIR: RE-ASSIGN SELLER IDS ON ORDERS
+// =====================================================
+
+export const repairProductSeller = async (req, res) => {
+  try {
+    // Find orders with missing sellerId or sellerUserId
+    const brokenOrders = await Order.find({
+      $or: [{ sellerId: null }, { sellerId: { $exists: false } },
+            { sellerUserId: null }, { sellerUserId: { $exists: false } }],
+    }).select("_id orderNumber items sellerId sellerUserId").lean();
+
+    if (brokenOrders.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: "No orders with missing seller information found",
+        repairedCount: 0,
+      });
+    }
+
+    let repairedCount = 0;
+    const errors = [];
+
+    for (const order of brokenOrders) {
+      try {
+        // Attempt to resolve seller from the first order item's variant
+        const firstItem = (order.items || [])[0];
+        if (!firstItem?.variantId) {
+          errors.push({ orderId: order._id, reason: "No variant in items" });
+          continue;
+        }
+
+        const variant = await ProductVariant.findById(firstItem.variantId)
+          .select("sellerId")
+          .lean();
+
+        if (!variant?.sellerId) {
+          errors.push({ orderId: order._id, reason: "Variant has no sellerId" });
+          continue;
+        }
+
+        // Try to find seller profile
+        let seller = await sellerModal
+          .findById(variant.sellerId)
+          .select("_id userId")
+          .lean();
+
+        if (!seller) {
+          seller = await sellerModal
+            .findOne({ userId: variant.sellerId })
+            .select("_id userId")
+            .lean();
+        }
+
+        if (!seller) {
+          errors.push({ orderId: order._id, reason: "Seller profile not found" });
+          continue;
+        }
+
+        await Order.updateOne(
+          { _id: order._id },
+          { $set: { sellerId: seller._id, sellerUserId: seller.userId } }
+        );
+
+        repairedCount++;
+      } catch (err) {
+        errors.push({ orderId: order._id, reason: err.message });
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: `Repaired ${repairedCount} of ${brokenOrders.length} orders`,
+      repairedCount,
+      failedCount: errors.length,
+      errors,
+    });
+  } catch (error) {
+    console.error("repairProductSeller error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
