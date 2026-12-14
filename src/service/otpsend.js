@@ -38,17 +38,19 @@ export const sendOtpController = async (req, res) => {
             "https://control.msg91.com/api/v5/flow",
             {
                 template_id: templateId,
+                short_url: "0",
+                realTimeResponse: "1",
                 recipients: [
                     {
                         mobiles: `91${mobile}`,
                         OTP: otp,
-                        name: "User",
                     },
                 ],
             },
             {
                 headers: {
-                    "Content-Type": "application/json",
+                    accept: "application/json",
+                    "content-type": "application/json",
                     authkey: authKey,
                 },
                 timeout: 15000,
