@@ -190,6 +190,8 @@ const orderSchema = new mongoose.Schema(
       enum: ["pending", "processing", "completed", ""],
       default: ""
     },
+    inventoryDeductedAt: Date,
+    inventoryRestoredAt: Date,
 
     isPaid: { type: Boolean, default: false },
 

@@ -37,6 +37,7 @@ import adminAuthRoutes from "./routes/admin/admin.auth.routes.js";
 import adminDashboardRoutes from "./routes/admin/admin.dashboard.routes.js";
 import adminOperationsRoutes from "./routes/admin/admin.operations.routes.js";
 import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
+import adminNotificationRoutes from "./routes/admin/admin.notification.routes.js";
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
 import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
@@ -100,6 +101,7 @@ app.get(["/", "/api"], (req, res) => {
 app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/orders", adminOrderRoutes);
+app.use("/api/admin/notifications", adminNotificationRoutes);
 app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 //admin video routes

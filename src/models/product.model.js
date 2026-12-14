@@ -55,6 +55,15 @@ const productSchema = new mongoose.Schema(
       default: 10,
       min: 0,
     },
+    totalStock: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lowStockAlertActive: { type: Boolean, default: false, select: false },
+    lowStockAlertCycle: { type: Number, default: 0, select: false },
+    outOfStockAlertActive: { type: Boolean, default: false, select: false },
+    outOfStockAlertCycle: { type: Number, default: 0, select: false },
     countryOfOrigin: {
       type: String,
       default: "india",
