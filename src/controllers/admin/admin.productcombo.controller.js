@@ -2,6 +2,7 @@
 import mongoose from "mongoose";
 import ProductCombo from "../../models/productCombo.model.js";
 import Product from "../../models/product.model.js";
+import ProductVariant from "../../models/productVariant.model.js";
 
 // Generate unique slug
 const generateSlug = async (name, excludeId = null) => {
@@ -308,6 +309,99 @@ export const deleteProductCombo = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: error.message,
+        });
+    }
+};
+
+// GET ACTIVE PRODUCT COMBOS FOR PUBLIC WEBSITE
+export const getPublicProductCombos = async (req, res) => {
+    try {
+        const combos = await ProductCombo.find({
+            isActive: true,
+        })
+            .populate({
+                path: "products",
+                select: "name productImage status isActive defaultVariantId colorVariants",
+                match: {
+                    isActive: true,
+                    status: "approved",
+                },
+            })
+            .sort({ createdAt: -1 })
+            .lean();
+
+        const validCombos = [];
+
+        for (const combo of combos) {
+            if (
+                !Array.isArray(combo.products) ||
+                combo.products.length !== 2
+            ) {
+                continue;
+            }
+
+            const productIds = combo.products.map((p) => p._id);
+
+            const variants = await ProductVariant.find({
+                productId: { $in: productIds },
+                status: "approved",
+                isActive: true,
+                stock: { $gt: 0 },
+            })
+                .select(
+                    "_id productId size color pricing sellingPrice stock variantImages"
+                )
+                .lean();
+
+            const productsWithVariants = combo.products.map((product) => {
+                const productVariants = variants.filter(
+                    (variant) =>
+                        String(variant.productId) === String(product._id)
+                );
+
+                return {
+                    ...product,
+                    variants: productVariants.map((variant) => ({
+                        _id: variant._id,
+                        variantId: variant._id,
+                        size: variant.size,
+                        color: variant.color,
+                        price: Number(variant.pricing?.sellingPrice || 0),
+                        sellingPrice: Number(
+                            variant.pricing?.sellingPrice || 0
+                        ),
+                        mrp: Number(variant.pricing?.mrp || 0),
+                        stock: variant.stock,
+                        variantImages: variant.variantImages || [],
+                    })),
+                };
+            });
+
+            // Both products must have available variants
+            if (
+                productsWithVariants.every(
+                    (product) => product.variants.length > 0
+                )
+            ) {
+                validCombos.push({
+                    ...combo,
+                    products: productsWithVariants,
+                });
+            }
+        }
+
+        return res.status(200).json({
+            success: true,
+            count: validCombos.length,
+            combos: validCombos,
+        });
+
+    } catch (error) {
+        console.error("Public Combos Error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to fetch combos.",
         });
     }
 };
