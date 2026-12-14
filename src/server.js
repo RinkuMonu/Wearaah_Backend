@@ -50,6 +50,7 @@ import { setupBullBoard } from "./QueueMonitoring/MonitoringQu.js";
 import { setupSwagger } from "./config/swagger.js";
 import testRouter from "./routes/TestRoute/test.route.js";
 import mensJeansRoutes from "./routes/mensJeans.routes.js";
+import franchiseEnquiryRoutes from "./routes/franchiseEnquiry.routes.js";
 const server = http.createServer(app);
 // dotenv.config();
 connectDB();
@@ -155,6 +156,7 @@ app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/coupon", couponRoutes);
 app.use("/api/address", addresRouter);
+app.use("/api/franchise", franchiseEnquiryRoutes);
 // Lead route
 app.use("/api/leads", leadrouter)
 
