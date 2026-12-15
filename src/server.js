@@ -28,7 +28,7 @@ import matrixDashboard from "./routes/matrix.dashboard.js";
 import leadrouter from "./routes/leadControl.route.js";
 import orderQueue from "./queues/orderQueues/order.queue.js";
 import walletTrancation from "./routes/ReportsRoute/report.route.js";
-
+import franchiseRoutes from "./routes/franchise/franchise.routes.js"
 import Seller from "./models/roleWiseModal/seller.modal.js";
 import contactUsLeadRoutes from "./routes/leadRoute/contactUsLead.routes.js";
 
@@ -42,6 +42,7 @@ import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
 import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
 import publicComboRoutes from "./routes/combo.routes.js";
+
 import path from "path";
 import multer from "multer";
 const app = express();
@@ -108,6 +109,9 @@ app.use("/api/admin/video", productVideoRoutes);
 
 //contactuslead
 app.use("/api/contact-leads", contactUsLeadRoutes);
+
+// Franchise Enquiries
+app.use("/api/franchise", franchiseRoutes);
 
 // Admin Product Combo Routes
 app.use("/api/admin/combos", productComboRoutes);
