@@ -30,6 +30,7 @@ import orderQueue from "./queues/orderQueues/order.queue.js";
 import walletTrancation from "./routes/ReportsRoute/report.route.js";
 
 import Seller from "./models/roleWiseModal/seller.modal.js";
+import contactUsLeadRoutes from "./routes/leadRoute/contactUsLead.routes.js";
 
 import addresRouter from "./routes/address.router.js";
 import withdrawalReq from "./routes/withdrawal.routes.js";
@@ -104,6 +105,9 @@ app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 //admin video routes
 app.use("/api/admin/video", productVideoRoutes);
+
+//contactuslead
+app.use("/api/contact-leads", contactUsLeadRoutes);
 
 // Admin Product Combo Routes
 app.use("/api/admin/combos", productComboRoutes);
