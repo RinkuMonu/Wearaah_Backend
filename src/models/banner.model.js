@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const bannerSchema = new mongoose.Schema(
@@ -7,11 +8,7 @@ const bannerSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
-
-    description: {
-      type: String,
-      trim: true,
-    },
+    description: { type: String, trim: true },
 
     deviceType: {
       type: String,
@@ -28,13 +25,23 @@ const bannerSchema = new mongoose.Schema(
     position: {
       type: String,
       enum: [
+        // New unique placements
         "homepage-top",
+        "homepage-promo",
+        "homepage-middle",
         "homepage-bottom",
+        "category-page",
+        "sale-promo",
+        "login-banner",
+
+        // Existing legacy placements
         "summer-sale",
         "delivery",
         "sidebar",
         "footer",
         "custom",
+
+        // Navbar placements
         "navbar-mens",
         "navbar-new-arrivals",
         "navbar-sale",
@@ -63,49 +70,14 @@ const bannerSchema = new mongoose.Schema(
       default: "none",
     },
 
-    ctaText: {
-      type: String,
-      trim: true,
-    },
-
-    ctaLink: {
-      type: String,
-      trim: true,
-      default: "",
-    },
-
-    heading: {
-      type: String,
-      trim: true,
-      default: "",
-    },
-
-    subheading: {
-      type: String,
-      trim: true,
-      default: "",
-    },
-
-    hideOverlayContent: {
-      type: Boolean,
-      default: false,
-    },
-
-    displayOrder: {
-      type: Number,
-      default: 0,
-      index: true,
-    },
-
-    startDate: {
-      type: Date,
-      default: null,
-    },
-
-    endDate: {
-      type: Date,
-      default: null,
-    },
+    ctaText: { type: String, trim: true },
+    ctaLink: { type: String, trim: true, default: "" },
+    heading: { type: String, trim: true, default: "" },
+    subheading: { type: String, trim: true, default: "" },
+    hideOverlayContent: { type: Boolean, default: false },
+    displayOrder: { type: Number, default: 0, index: true },
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
 
     targetGender: {
       type: String,
