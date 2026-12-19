@@ -38,6 +38,7 @@ import adminAuthRoutes from "./routes/admin/admin.auth.routes.js";
 import adminDashboardRoutes from "./routes/admin/admin.dashboard.routes.js";
 import adminOperationsRoutes from "./routes/admin/admin.operations.routes.js";
 import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
+import adminNotificationRoutes from "./routes/admin/admin.notification.routes.js";
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
 import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
@@ -51,6 +52,7 @@ import { setupBullBoard } from "./QueueMonitoring/MonitoringQu.js";
 import { setupSwagger } from "./config/swagger.js";
 import testRouter from "./routes/TestRoute/test.route.js";
 import mensJeansRoutes from "./routes/mensJeans.routes.js";
+import franchiseEnquiryRoutes from "./routes/franchiseEnquiry.routes.js";
 const server = http.createServer(app);
 // dotenv.config();
 connectDB();
@@ -102,6 +104,7 @@ app.get(["/", "/api"], (req, res) => {
 app.use("/api/admin/auth", adminAuthRoutes);
 app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/orders", adminOrderRoutes);
+app.use("/api/admin/notifications", adminNotificationRoutes);
 app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 //admin video routes
@@ -161,6 +164,7 @@ app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/coupon", couponRoutes);
 app.use("/api/address", addresRouter);
+app.use("/api/franchise", franchiseEnquiryRoutes);
 // Lead route
 app.use("/api/leads", leadrouter)
 

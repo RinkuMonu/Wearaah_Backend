@@ -6,6 +6,7 @@ import brandModal from "../models/brand.modal.js";
 import slugify from "slugify";
 import mongoose from "mongoose";
 import sellerModal from "../models/roleWiseModal/seller.modal.js";
+import { reconcileProductInventory } from "../service/inventoryNotification.service.js";
 
 const getSellerForUser = async (userId) => {
   let seller = await sellerModal.findOne({ userId }).select("_id userId");
@@ -546,6 +547,8 @@ export const createProduct = async (req, res) => {
           if (!defaultVariant) defaultVariant = variantDoc;
         }
       }
+
+      await reconcileProductInventory(product._id);
 
       if (defaultVariant) {
         product.defaultVariantId = defaultVariant._id;
@@ -1820,6 +1823,8 @@ export const updateProduct = async (req, res) => {
       { new: true, runValidators: true },
     );
 
+    await reconcileProductInventory(product._id);
+
     return res.json({
       success: true,
       message:
@@ -1948,6 +1953,8 @@ export const adminUpdateProduct = async (req, res) => {
       updates,
       { new: true },
     );
+
+    await reconcileProductInventory(product._id);
 
     return res.json({
       success: true,

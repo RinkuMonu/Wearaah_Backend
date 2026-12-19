@@ -11,6 +11,17 @@ import orderQueue from "../queues/orderQueues/order.queue.js";
 import walletSystemModal from "../models/walletSystem.modal.js";
 import superCoin from "../models/superCoin.js";
 import WalletTransactionModal from "../models/WalletTransaction.modal.js";
+import {
+  emitAdminNotifications,
+  notifyNewOrder,
+  notifyOrderStatusChanged,
+  notifyPaymentSucceeded,
+  publishAdminNotificationSafely,
+} from "../service/adminNotification.service.js";
+import {
+  reconcileProductInventory,
+  restoreOrderInventory,
+} from "../service/inventoryNotification.service.js";
 
 // Coupon models
 import Coupon from "../models/coupon.model.js";
@@ -544,6 +555,7 @@ const getZaakpayTxnType = () => "1";
 
 export const createOrder = async (req, res) => {
   let session;
+  let stockNotificationDocs = [];
 
   try {
     const {
@@ -692,6 +704,9 @@ export const createOrder = async (req, res) => {
       }
 
       const quantity = Number(item.quantity);
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        throw new Error(`Invalid quantity for ${variant.variantTitle}`);
+      }
       const sellingPrice = Number(variant.pricing?.sellingPrice);
 
       if (!Number.isFinite(sellingPrice) || sellingPrice < 0) {
@@ -722,12 +737,29 @@ export const createOrder = async (req, res) => {
         sku: variant.sku,
       });
 
+      variantBulkOps.push({
+        updateOne: {
+          filter: {
+            _id: variant._id,
+            stock: { $gte: quantity },
+            status: "approved",
+            isActive: true,
+          },
+          update: { $inc: { stock: -quantity } },
+        },
+      });
+
       const productId = variant.productId._id.toString();
 
       productSales.set(
         productId,
         (productSales.get(productId) || 0) + quantity
       );
+    }
+
+    const stockUpdate = await ProductVariant.bulkWrite(variantBulkOps, { session });
+    if (stockUpdate.modifiedCount !== variantBulkOps.length) {
+      throw new Error("Insufficient stock. Please update your cart and try again.");
     }
 
     let seller = await sellerModal
@@ -904,6 +936,7 @@ export const createOrder = async (req, res) => {
       ...(isImmediatelyPaid ? { paidAt: new Date() } : {}),
 
       orderStatus: gatewayAmount > 0 ? "pending" : "placed",
+      inventoryDeductedAt: new Date(),
 
       totalAmount,
       deliveryCharge: finalDeliveryCharge,
@@ -1082,9 +1115,34 @@ export const createOrder = async (req, res) => {
       );
     }
 
+    stockNotificationDocs = await reconcileProductInventory(
+      [...productSales.keys()],
+      { session }
+    );
+
     await session.commitTransaction();
     await session.endSession();
     session = null;
+
+    if (stockNotificationDocs.length > 0) {
+      await publishAdminNotificationSafely(
+        `inventory after order ${order.orderNumber}`,
+        () => emitAdminNotifications(stockNotificationDocs)
+      );
+    }
+
+    if (gatewayAmount === 0) {
+      await publishAdminNotificationSafely(
+        `new order ${order.orderNumber}`,
+        () => notifyNewOrder(order)
+      );
+      if (order.paymentStatus === "paid" && Number(order.walletUsed) > 0) {
+        await publishAdminNotificationSafely(
+          `wallet payment ${order.orderNumber}`,
+          () => notifyPaymentSucceeded(order)
+        );
+      }
+    }
 
     return res.status(201).json({
       success: true,
@@ -1118,6 +1176,7 @@ export const createOrder = async (req, res) => {
 
 export const paymentCallback = async (req, res) => {
   let session;
+  let stockNotificationDocs = [];
 
   try {
     const data =
@@ -1192,6 +1251,17 @@ export const paymentCallback = async (req, res) => {
       await session.endSession();
       session = null;
 
+      if (order.paymentStatus === "paid") {
+        await publishAdminNotificationSafely(
+          `paid order ${order.orderNumber}`,
+          () => notifyNewOrder(order)
+        );
+        await publishAdminNotificationSafely(
+          `payment ${order.orderNumber}`,
+          () => notifyPaymentSucceeded(order)
+        );
+      }
+
       if (isBrowserRedirect) {
         return res.redirect(
           order.paymentStatus === "paid"
@@ -1227,6 +1297,7 @@ export const paymentCallback = async (req, res) => {
       });
     }
 
+    const previousOrderStatus = order.orderStatus;
     const isSuccess = String(data.responseCode) === "100";
 
     order.paymentStatus = isSuccess ? "paid" : "failed";
@@ -1310,6 +1381,8 @@ export const paymentCallback = async (req, res) => {
         await Product.bulkWrite(productBulk, { session });
       }
 
+      stockNotificationDocs = await restoreOrderInventory(order, session);
+
       // Restore wallet balance
       if (order.walletUsed > 0) {
         await walletSystemModal.updateOne(
@@ -1342,6 +1415,33 @@ export const paymentCallback = async (req, res) => {
     await session.commitTransaction();
     await session.endSession();
     session = null;
+
+    if (isSuccess) {
+      await publishAdminNotificationSafely(
+        `paid order ${order.orderNumber}`,
+        () => notifyNewOrder(order)
+      );
+      await publishAdminNotificationSafely(
+        `payment ${order.orderNumber}`,
+        () => notifyPaymentSucceeded(order)
+      );
+    } else {
+      await publishAdminNotificationSafely(
+        `failed payment order ${order.orderNumber}`,
+        () => notifyOrderStatusChanged(
+          order,
+          previousOrderStatus,
+          order.orderStatus
+        )
+      );
+    }
+
+    if (stockNotificationDocs.length > 0) {
+      await publishAdminNotificationSafely(
+        `inventory after failed order ${order.orderNumber}`,
+        () => emitAdminNotifications(stockNotificationDocs)
+      );
+    }
 
     if (isBrowserRedirect) {
       return res.redirect(
@@ -1460,7 +1560,9 @@ export const cancelOrder = async (req, res) => {
       order.paymentStatus === "paid"
         ? "refunded"
         : order.paymentStatus;
+    order.refundStatus = "pending";
 
+    const previousStatus = order.orderStatus;
     order.orderStatus = "cancelled";
     order.settlementStatus = "order_cancelled";
     order.cancelReason = reason.trim();
@@ -1482,6 +1584,11 @@ export const cancelOrder = async (req, res) => {
         paymentMethod: order.paymentMethod,
       },
       { jobId: `cancel-${order._id}` }
+    );
+
+    await publishAdminNotificationSafely(
+      `cancelled order ${order.orderNumber}`,
+      () => notifyOrderStatusChanged(order, previousStatus, order.orderStatus)
     );
 
     return res.json({
@@ -2007,6 +2114,7 @@ const generateInvoiceNumber = async (sellerPrefix, session) => {
 
 export const OfflinePurchaseInvoiceGen = async (req, res) => {
   let session;
+  let stockNotificationDocs = [];
 
   try {
     const {
@@ -2229,9 +2337,21 @@ export const OfflinePurchaseInvoiceGen = async (req, res) => {
       { session }
     );
 
+    stockNotificationDocs = await reconcileProductInventory(
+      invoiceItems.map((item) => item.productId),
+      { session }
+    );
+
     await session.commitTransaction();
     await session.endSession();
     session = null;
+
+    if (stockNotificationDocs.length > 0) {
+      await publishAdminNotificationSafely(
+        `inventory after offline invoice ${invoice[0].invoiceNumber}`,
+        () => emitAdminNotifications(stockNotificationDocs)
+      );
+    }
 
     await orderQueue.add(
       "order_offline_Purchase_send_mail",
@@ -2411,7 +2531,7 @@ export const acceptOrderBySeller = async (req, res) => {
       },
       { new: true }
     ).select(
-      "orderNumber orderStatus sellerId acceptedAtbySeller"
+      "orderNumber orderStatus sellerId acceptedAtbySeller shippingAddress items updatedAt"
     );
 
     if (!order) {
@@ -2426,6 +2546,11 @@ export const acceptOrderBySeller = async (req, res) => {
       "accepted_by_seller_notify_customer",
       { orderId: order._id },
       { jobId: `accepted-${order._id}` }
+    );
+
+    await publishAdminNotificationSafely(
+      `accepted order ${order.orderNumber}`,
+      () => notifyOrderStatusChanged(order, "placed", order.orderStatus)
     );
 
     return res.status(200).json({
@@ -2558,8 +2683,14 @@ export const updateOrderStatus = async (req, res) => {
       });
     }
 
+    const previousStatus = order.orderStatus;
     order.orderStatus = orderStatus;
     await order.save();
+
+    await publishAdminNotificationSafely(
+      `order status ${order.orderNumber}`,
+      () => notifyOrderStatusChanged(order, previousStatus, order.orderStatus)
+    );
 
     return res.status(200).json({
       success: true,
