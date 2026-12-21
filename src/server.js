@@ -48,7 +48,10 @@ import rackProductRoutes from "./routes/rackProduct.routes.js";
 
 import path from "path";
 import multer from "multer";
+import { createRateLimiter } from "./middlewares/rateLimit.middleware.js";
 const app = express();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
 import { initSocket } from "./config/socket.js";
 import { setupBullBoard } from "./QueueMonitoring/MonitoringQu.js";
 import { setupSwagger } from "./config/swagger.js";
@@ -108,10 +111,10 @@ app.use("/api/admin/dashboard", adminDashboardRoutes);
 app.use("/api/admin/orders", adminOrderRoutes);
 app.use("/api/admin/notifications", adminNotificationRoutes);
 app.use("/api/admin/users", adminUserRoutes);
-app.use("/api/admin", adminOperationsRoutes);
-//admin video routes
+//admin video routes (mounted before /api/admin so public /api/admin/video/public is not intercepted by adminOperationsRoutes)
 app.use("/api/admin/video", productVideoRoutes);
 app.use("/api/videos", publicVideoRoutes);
+app.use("/api/admin", adminOperationsRoutes);
 
 //contactuslead
 app.use("/api/contact-leads", contactUsLeadRoutes);
@@ -129,9 +132,21 @@ app.use(
     express.static(path.join(process.cwd(), "uploads"))
 );
 
-app.use("/api/otp", otproute);
+const otpLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 15,
+    message: "Too many OTP requests. Please wait a minute and try again.",
+});
+
+const authLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 40,
+    message: "Too many authentication attempts. Please try again shortly.",
+});
+
+app.use("/api/otp", otpLimiter, otproute);
 // auth routes
-app.use("/api/auth", authRoute);
+app.use("/api/auth", authLimiter, authRoute);
 //seller routes
 app.use("/api/das", matrixDashboard);
 //seller routes
@@ -221,6 +236,14 @@ app.get("/api/debug/seller/:id", async (req, res) => {
 
 server.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+});
+
+process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled Promise Rejection:", reason);
+});
+
+process.on("uncaughtException", (err) => {
+    console.error("Uncaught Exception:", err);
 });
 
 
