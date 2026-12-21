@@ -2,6 +2,7 @@ import express from "express";
 
 import {
     getAllProductVideos,
+    getPublicProductVideos,
     uploadProductVideo,
     getProductVideo,
     deleteProductVideo,
@@ -33,6 +34,9 @@ const handleVideoUpload = (req, res, next) => {
         next();
     });
 };
+
+// Public: Get all active approved products with videos (Shop the Look)
+router.get("/public", getPublicProductVideos);
 
 // Get all products with videos
 router.get(

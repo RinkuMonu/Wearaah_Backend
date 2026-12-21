@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { deleteLocalFile } from "../config/multer.js";
 import Category from "../models/category.model.js";
 import Product from "../models/product.model.js";
+import { getCache, setCache, invalidateCachePrefix } from "../utils/cache.js";
 
 export const quickCreateCategory = async (req, res) => {
     try {
@@ -40,6 +41,8 @@ export const quickCreateCategory = async (req, res) => {
             isActive: req.body.status !== "hidden",
             showOnHome: req.body.showOnHome !== "false" && req.body.showOnHome !== false,
         });
+
+        await invalidateCachePrefix("category:");
 
         return res.status(201).json({
             success: true,
@@ -175,15 +178,23 @@ export const getCategories = async (req, res) => {
             if (dateTo) filter.createdAt.$lte = new Date(dateTo);
         }
 
+        const cacheKey = `category:list:${JSON.stringify({ search, isActive, showOnHome, dateFrom, dateTo, page, limit, sort })}`;
+        const cached = await getCache(cacheKey);
+        if (cached) {
+            return res.status(200).json(cached);
+        }
+
         const skip = (Number(page) - 1) * Number(limit);
 
-        const categories = await Category.find(filter)
-            // .populate("wearTypeId", "name")
-            .sort({ [sort]: -1 })
-            .skip(skip)
-            .limit(Number(limit))
-            .select("name slug description showOnHome isActive displayOrder smallimage bannerimage createdAt gender")
-            .lean();
+        const [categories, total] = await Promise.all([
+            Category.find(filter)
+                .sort({ [sort]: -1 })
+                .skip(skip)
+                .limit(Number(limit))
+                .select("name slug description showOnHome isActive displayOrder smallimage bannerimage createdAt gender")
+                .lean(),
+            Category.countDocuments(filter),
+        ]);
 
         const categoryIds = categories.map((c) => c._id);
         const counts = categoryIds.length
@@ -201,15 +212,16 @@ export const getCategories = async (req, res) => {
             productCount: countMap[String(cat._id)] || 0,
         }));
 
-        const total = await Category.countDocuments(filter);
-
-        return res.status(200).json({
+        const payload = {
             success: true,
             total,
             page: Number(page),
             limit: Number(limit),
             categories: enrichedCategories
-        });
+        };
+        await setCache(cacheKey, payload, 60);
+
+        return res.status(200).json(payload);
 
     } catch (error) {
 
@@ -248,7 +260,7 @@ export const getCategoriesOnlyIdName = async (req, res) => {
 ========================= */
 export const getCategoryById = async (req, res) => {
     try {
-        const category = await Category.findById(req.params.id);
+        const category = await Category.findById(req.params.id).lean();
 
         if (!category) {
             return res.status(404).json({
@@ -275,7 +287,7 @@ export const getCategoryById = async (req, res) => {
 ========================= */
 export const updateCategory = async (req, res) => {
     try {
-        const category = await Category.findById(req.params.id);
+        const category = await Category.findById(req.params.id).lean();
 
         if (!category) {
             return res.status(404).json({
@@ -328,6 +340,8 @@ export const updateCategory = async (req, res) => {
             { new: true, runValidators: true }
         );
 
+        await invalidateCachePrefix("category:");
+
         return res.status(200).json({
             success: true,
             updatedCategory
@@ -371,6 +385,8 @@ export const deleteCategory = async (req, res) => {
         if (category.bannerimage && category.bannerimage.startsWith("/uploads/")) {
             deleteLocalFile(category.bannerimage);
         }
+
+        await invalidateCachePrefix("category:");
 
         return res.status(200).json({
             success: true,

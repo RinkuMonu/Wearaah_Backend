@@ -1012,7 +1012,7 @@ export const getProductsForWeb = async (req, res) => {
       if (mongoose.isValidObjectId(category)) {
         productMatch.categoryId = new mongoose.Types.ObjectId(category);
       } else {
-        const cat = await Category.findOne({ slug: category });
+        const cat = await Category.findOne({ slug: category }).select("_id").lean();
         if (cat) {
           productMatch.categoryId = cat._id;
         } else {
@@ -1041,7 +1041,7 @@ export const getProductsForWeb = async (req, res) => {
       if (mongoose.isValidObjectId(subCategory)) {
         productMatch.subCategoryId = new mongoose.Types.ObjectId(subCategory);
       } else {
-        const subCat = await SubCategory.findOne({ slug: subCategory });
+        const subCat = await SubCategory.findOne({ slug: subCategory }).select("_id").lean();
         if (subCat) {
           productMatch.subCategoryId = subCat._id;
         } else {
@@ -1130,8 +1130,11 @@ export const getProductsForWeb = async (req, res) => {
       {
         $lookup: {
           from: "categories",
-          localField: "categoryId",
-          foreignField: "_id",
+          let: { cid: "$categoryId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$cid"] } } },
+            { $project: { name: 1 } },
+          ],
           as: "category",
         },
       },
@@ -1140,8 +1143,11 @@ export const getProductsForWeb = async (req, res) => {
       {
         $lookup: {
           from: "subcategories",
-          localField: "subCategoryId",
-          foreignField: "_id",
+          let: { scid: "$subCategoryId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$scid"] } } },
+            { $project: { sizeType: 1 } },
+          ],
           as: "subCategory",
         },
       },
@@ -1151,8 +1157,11 @@ export const getProductsForWeb = async (req, res) => {
       {
         $lookup: {
           from: "brands",
-          localField: "brandId",
-          foreignField: "_id",
+          let: { bid: "$brandId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$bid"] } } },
+            { $project: { name: 1 } },
+          ],
           as: "brand",
         },
       },

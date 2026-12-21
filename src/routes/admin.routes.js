@@ -17,6 +17,7 @@ import {
     getFeaturedProducts,
     getRelatedProducts
 } from "../controllers/admin.product.controller.js";
+import { getPublicProductVideos } from "../controllers/admin/admin.productvideo.controller.js";
 
 const router = express.Router();
 // router.post("/products", protect, isSeller, upload.single("productImage"), createProduct);
@@ -26,6 +27,7 @@ router.post("/products", protect, isBothRole, upload.any(), createProduct);
 
 router.get("/", protect, isBothRole, getProducts);
 router.get("/web", getProductsForWeb);
+router.get("/web/videos", getPublicProductVideos);
 router.get("/getfilter", getFilters);
 router.get("/qc-products", protect, isBothRole, getQcProducts);
 router.get("/featured", getFeaturedProducts);

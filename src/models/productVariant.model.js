@@ -94,6 +94,7 @@ productVariantSchema.index(
 );
 productVariantSchema.index({ productId: 1, stock: 1 }, { partialFilterExpression: { stock: { $gt: 0 } } });
 productVariantSchema.index({ isActive: 1, status: 1, stock: 1 });
+productVariantSchema.index({ productId: 1, isActive: 1, status: 1, stock: 1 });
 
 
 
