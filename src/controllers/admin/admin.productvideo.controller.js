@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import Product from "../../models/product.model.js";
+import ProductCombo from "../../models/productCombo.model.js";
 import { deleteLocalFile } from "../../config/multer.js";
 
 // Upload Product Video
@@ -248,6 +249,75 @@ export const deleteProductVideo = async (req, res) => {
     } catch (error) {
         console.error("Delete Product Video Error:", error);
 
+        return res.status(500).json({
+            success: false,
+            message: error.message,
+        });
+    }
+};
+
+// Public: Get All Product Videos for Shop the Look (with linked combo if any)
+export const getPublicProductVideos = async (req, res) => {
+    try {
+        const products = await Product.find({
+            "productVideo.url": { $nin: ["", null] },
+        })
+            .select("name slug description productImage colorVariants productVideo")
+            .sort({ "productVideo.uploadedAt": -1, updatedAt: -1 })
+            .lean();
+
+        const activeCombos = await ProductCombo.find({ isActive: true })
+            .select("_id name products")
+            .lean();
+
+        const comboByProductId = new Map();
+        activeCombos.forEach((combo) => {
+            (combo.products || []).forEach((pid) => {
+                const key = String(pid);
+                if (!comboByProductId.has(key)) {
+                    comboByProductId.set(key, {
+                        comboId: String(combo._id),
+                        comboName: combo.name || "",
+                    });
+                }
+            });
+        });
+
+        const videos = products.map((p) => {
+            const comboInfo = comboByProductId.get(String(p._id)) || null;
+            const cvImg = p.colorVariants?.[0]?.images?.[0];
+            const posterUrl =
+                (typeof cvImg === "string" ? cvImg : cvImg?.url) ||
+                (Array.isArray(p.productImage) ? p.productImage[0] : p.productImage) ||
+                "";
+
+            return {
+                _id: String(p._id),
+                id: String(p._id),
+                productId: String(p._id),
+                title: p.name || "Wearaah Look",
+                name: p.name || "Wearaah Look",
+                slug: p.slug || "",
+                description: p.description || "",
+                videoUrl: p.productVideo?.url || "",
+                originalName: p.productVideo?.originalName || "",
+                uploadedAt: p.productVideo?.uploadedAt || null,
+                poster: posterUrl,
+                comboId: comboInfo?.comboId || null,
+                comboName: comboInfo?.comboName || "",
+                targetUrl: comboInfo?.comboId
+                    ? `/combo/${comboInfo.comboId}`
+                    : `/product/${p._id}`,
+            };
+        });
+
+        return res.status(200).json({
+            success: true,
+            count: videos.length,
+            videos,
+        });
+    } catch (error) {
+        console.error("Get Public Product Videos Error:", error);
         return res.status(500).json({
             success: false,
             message: error.message,

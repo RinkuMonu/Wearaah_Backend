@@ -41,8 +41,10 @@ import adminOrderRoutes from "./routes/admin/admin.order.routes.js";
 import adminNotificationRoutes from "./routes/admin/admin.notification.routes.js";
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
+import publicVideoRoutes from "./routes/video.routes.js";
 import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
 import publicComboRoutes from "./routes/combo.routes.js";
+import rackProductRoutes from "./routes/rackProduct.routes.js";
 
 import path from "path";
 import multer from "multer";
@@ -109,6 +111,7 @@ app.use("/api/admin/users", adminUserRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 //admin video routes
 app.use("/api/admin/video", productVideoRoutes);
+app.use("/api/videos", publicVideoRoutes);
 
 //contactuslead
 app.use("/api/contact-leads", contactUsLeadRoutes);
@@ -119,6 +122,7 @@ app.use("/api/franchise", franchiseRoutes);
 // Admin Product Combo Routes
 app.use("/api/admin/combos", productComboRoutes);
 app.use("/api/combos", publicComboRoutes);
+app.use("/api/rack-products", rackProductRoutes);
 //service route 
 app.use(
     "/uploads",

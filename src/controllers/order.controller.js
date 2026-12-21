@@ -1753,6 +1753,65 @@ export const getOrders = async (req, res) => {
     const orders = result[0]?.data || [];
     const totalCount = result[0]?.totalCount[0]?.count || 0;
 
+    // Enrich order items with variant/product images
+    const variantIds = [];
+    const productIds = [];
+    orders.forEach((ord) => {
+      (ord.items || []).forEach((it) => {
+        if (it.variantId) variantIds.push(it.variantId);
+        if (it.productId) productIds.push(it.productId);
+      });
+    });
+
+    if (variantIds.length > 0 || productIds.length > 0) {
+      const [variantsList, productsList] = await Promise.all([
+        variantIds.length
+          ? ProductVariant.find({ _id: { $in: variantIds } })
+              .select("_id variantImages")
+              .lean()
+          : [],
+        productIds.length
+          ? Product.find({ _id: { $in: productIds } })
+              .select("_id productImage colorVariants")
+              .lean()
+          : [],
+      ]);
+
+      const variantImgMap = new Map(
+        variantsList.map((v) => [
+          String(v._id),
+          (v.variantImages || []).map((img) => img?.url || img).filter(Boolean),
+        ])
+      );
+
+      const productImgMap = new Map(
+        productsList.map((p) => {
+          const pImgs = (Array.isArray(p.productImage) ? p.productImage : [p.productImage])
+            .map((img) => img?.url || img)
+            .filter(Boolean);
+          const cvImgs = (p.colorVariants || [])
+            .flatMap((cv) => (cv?.images || []).map((img) => img?.url || img))
+            .filter(Boolean);
+          return [String(p._id), [...pImgs, ...cvImgs]];
+        })
+      );
+
+      orders.forEach((ord) => {
+        if (!Array.isArray(ord.items)) return;
+        ord.items = ord.items.map((it) => {
+          const vImgs = variantImgMap.get(String(it.variantId || "")) || [];
+          const pImgs = productImgMap.get(String(it.productId || "")) || [];
+          const merged = [...vImgs, ...pImgs];
+          const primary = it.image || merged[0] || "";
+          return {
+            ...it,
+            image: primary,
+            images: merged.length ? merged : primary ? [primary] : [],
+          };
+        });
+      });
+    }
+
     return res.status(200).json({
       success: true,
       orders,
@@ -2039,8 +2098,8 @@ export const getOrderById = async (req, res) => {
     }
 
     const order = await Order.findById(id)
-      .populate("items.productId", "name")
-      .populate("items.variantId", "color size variantTitle");
+      .populate("items.productId", "name productImage colorVariants")
+      .populate("items.variantId", "color size variantTitle variantImages");
 
     if (!order) {
       return res.status(404).json({
