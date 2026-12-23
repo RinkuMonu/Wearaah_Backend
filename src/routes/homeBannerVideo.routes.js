@@ -2,6 +2,7 @@ import express from "express";
 import { upload } from "../config/multer.js";
 import { protect } from "../middlewares/auth.middleware.js";
 import { isSuperAdmin } from "../middlewares/role.middleware.js";
+import categoryBannerVideoRoutes from "./categoryBannerVideo.routes.js";
 import {
   uploadHomeBannerVideo,
   getAllHomeBannerVideos,
@@ -38,6 +39,9 @@ const handleOptionalVideoUpload = (req, res, next) => {
 // Public storefront endpoints
 router.get("/", getActiveHomeBannerVideos);
 router.get("/active", getActiveHomeBannerVideos);
+
+// Category banner video routes (mounted before /:id)
+router.use("/category", categoryBannerVideoRoutes);
 
 // Admin endpoints (protected)
 router.get("/admin/all", protect, isSuperAdmin, getAllHomeBannerVideos);
