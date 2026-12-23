@@ -989,7 +989,9 @@ export const createOrder = async (req, res) => {
       const returnUrl =
         process.env.PAYIN_CALLBACK_URL ||
         process.env.CALLBACK_URL ||
-        `${req.protocol}://${req.get("host")}/api/order/paymentCallback`;
+        (process.env.ZAAKPAY_ENVIRONMENT === "production"
+          ? "https://api.wearaah.com/api/order/paymentCallback"
+          : `${req.protocol}://${req.get("host")}/api/order/paymentCallback`);
 
       if (!merchantIdentifier || !secretKey || !returnUrl) {
         throw new Error(
@@ -1034,7 +1036,7 @@ export const createOrder = async (req, res) => {
 
       const paymentFields = {
         amount: amountInPaise,
-        buyerEmail: req.user.email || "test@example.com",
+        buyerEmail: req.user.email || "customer@wearaah.com",
         buyerFirstName: firstName || "Customer",
         ...(phoneDigits ? { buyerPhoneNumber: phoneDigits } : {}),
         currency: "INR",
@@ -1047,6 +1049,9 @@ export const createOrder = async (req, res) => {
         mode:
           process.env.ZAAKPAY_MODE ||
           (process.env.ZAAKPAY_ENVIRONMENT === "production" ? "1" : "0"),
+        ...(process.env.ZAAKPAY_PAY_OPTION
+          ? { zpPayOption: process.env.ZAAKPAY_PAY_OPTION }
+          : {}),
       };
 
       paymentFields.checksum = createZaakpayChecksum(
