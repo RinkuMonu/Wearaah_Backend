@@ -42,6 +42,7 @@ import adminNotificationRoutes from "./routes/admin/admin.notification.routes.js
 import adminUserRoutes from "./routes/admin/admin.user.routes.js";
 import productVideoRoutes from "./routes/admin/admin.productvideo.routes.js";
 import publicVideoRoutes from "./routes/video.routes.js";
+import homeBannerVideoRoutes from "./routes/homeBannerVideo.routes.js";
 import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
 import publicComboRoutes from "./routes/combo.routes.js";
 import rackProductRoutes from "./routes/rackProduct.routes.js";
@@ -114,6 +115,7 @@ app.use("/api/admin/users", adminUserRoutes);
 //admin video routes (mounted before /api/admin so public /api/admin/video/public is not intercepted by adminOperationsRoutes)
 app.use("/api/admin/video", productVideoRoutes);
 app.use("/api/videos", publicVideoRoutes);
+app.use("/api/admin/banner-videos", homeBannerVideoRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 
 //contactuslead
@@ -175,6 +177,7 @@ app.use("/api/contact", contactRoutes);
 console.log("BANNER ROUTES LOADED");
 
 app.use("/api/banner", bannerRoutes);
+app.use("/api/banner-videos", homeBannerVideoRoutes);
 app.use("/api/festival-offer", festivalOfferRoutes);
 app.use("/api/faq", faqRoutes);
 app.use("/api/newsletter", newsletterRoutes);
