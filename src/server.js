@@ -47,6 +47,10 @@ import {
   publicNavbarMenuBannerRoutes,
   adminNavbarMenuBannerRoutes,
 } from "./routes/navbarMenuBanner.routes.js";
+import {
+  publicAnnouncementBarRoutes,
+  adminAnnouncementBarRoutes,
+} from "./routes/announcementBar.routes.js";
 import productComboRoutes from "./routes/admin/admin.productcombo.routes.js";
 import publicComboRoutes from "./routes/combo.routes.js";
 import rackProductRoutes from "./routes/rackProduct.routes.js";
@@ -122,6 +126,7 @@ app.use("/api/admin/video", productVideoRoutes);
 app.use("/api/videos", publicVideoRoutes);
 app.use("/api/admin/banner-videos", homeBannerVideoRoutes);
 app.use("/api/admin/navbar-menu-banners", adminNavbarMenuBannerRoutes);
+app.use("/api/admin/announcement-bar", adminAnnouncementBarRoutes);
 app.use("/api/admin", adminOperationsRoutes);
 
 //contactuslead
@@ -185,6 +190,7 @@ console.log("BANNER ROUTES LOADED");
 app.use("/api/banner", bannerRoutes);
 app.use("/api/banner-videos", homeBannerVideoRoutes);
 app.use("/api/navbar-menu-banners", publicNavbarMenuBannerRoutes);
+app.use("/api/announcement-bar", publicAnnouncementBarRoutes);
 app.use("/api/festival-offer", festivalOfferRoutes);
 app.use("/api/announcements", announcementBarRoutes);
 app.use("/api/faq", faqRoutes);

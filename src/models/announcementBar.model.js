@@ -1,35 +1,51 @@
 import mongoose from "mongoose";
 
-const announcementItemSchema = new mongoose.Schema(
+const announcementMessageSchema = new mongoose.Schema(
   {
     text: {
       type: String,
       required: true,
       trim: true,
+      maxlength: 240,
     },
-    to: {
+    link: {
       type: String,
       required: true,
       trim: true,
-      default: "/mens",
+      maxlength: 500,
     },
     isActive: {
       type: Boolean,
       default: true,
     },
+    order: {
+      type: Number,
+      default: 0,
+    },
   },
-  { _id: false }
+  { _id: true }
 );
 
 const announcementBarSchema = new mongoose.Schema(
   {
-    isEnabled: {
+    singletonKey: {
+      type: String,
+      default: "default",
+      unique: true,
+      immutable: true,
+    },
+    messages: {
+      type: [announcementMessageSchema],
+      default: [],
+    },
+    isVisible: {
       type: Boolean,
       default: true,
     },
-    items: {
-      type: [announcementItemSchema],
-      default: [],
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
   },
   { timestamps: true }

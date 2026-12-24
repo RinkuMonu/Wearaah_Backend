@@ -1,16 +1,21 @@
 import express from "express";
+import { protect } from "../middlewares/auth.middleware.js";
+import { isSuperAdmin } from "../middlewares/role.middleware.js";
 import {
-  getAdminAnnouncements,
-  getPublicAnnouncements,
-  upsertAnnouncements,
-} from "../controllers/announcementBar.controller.js";
-import { isSuperAdmin, protect } from "../middlewares/auth.middleware.js";
+  getAdminAnnouncementBar,
+  upsertAnnouncementBar,
+  updateAnnouncementBarStatus,
+  getPublicAnnouncementBar,
+} from "../controllers/admin/admin.announcementBar.controller.js";
 
-const router = express.Router();
+export const publicAnnouncementBarRoutes = express.Router();
+publicAnnouncementBarRoutes.get("/", getPublicAnnouncementBar);
 
-router.get("/", getPublicAnnouncements);
-router.get("/admin", protect, isSuperAdmin, getAdminAnnouncements);
-router.put("/", protect, isSuperAdmin, upsertAnnouncements);
-router.post("/", protect, isSuperAdmin, upsertAnnouncements);
+export const adminAnnouncementBarRoutes = express.Router();
+adminAnnouncementBarRoutes.use(protect, isSuperAdmin);
 
-export default router;
+adminAnnouncementBarRoutes.get("/", getAdminAnnouncementBar);
+adminAnnouncementBarRoutes.put("/", upsertAnnouncementBar);
+adminAnnouncementBarRoutes.patch("/status", updateAnnouncementBarStatus);
+
+export default publicAnnouncementBarRoutes;
