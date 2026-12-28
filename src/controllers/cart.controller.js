@@ -43,14 +43,6 @@ export const addToCart = async (req, res) => {
 
     const newTotalQuantity = existingItem ? existingItem.quantity + qty : qty;
 
-    // 🔹 Stock check (against total quantity in cart, not just delta)
-    if (variant.stock <= 0 || newTotalQuantity > variant.stock) {
-      return res.status(400).json({
-        success: false,
-        message: `Only ${variant.stock} items available in stock`
-      });
-    }
-
     if (existingItem) {
       existingItem.quantity = newTotalQuantity;
     } else {
@@ -117,13 +109,6 @@ export const updateCartItem = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Variant not found"
-      });
-    }
-
-    if (quantity > variant.stock) {
-      return res.status(400).json({
-        success: false,
-        message: `Only ${variant.stock} items available`
       });
     }
 

@@ -138,6 +138,77 @@ export const generateToken = (user, sessionId) => {
 };
 
 
+//sendotp 
+export const sendOtp = async (req, res) => {
+    try {
+        const mobile = String(req.body?.mobile || "").trim();
+
+        if (!/^[6-9]\d{9}$/.test(mobile)) {
+            return res.status(400).json({
+                success: false,
+                message: "Enter a valid 10-digit mobile number"
+            });
+        }
+
+        const otp = crypto.randomInt(100000, 1000000).toString();
+
+        const response = await fetch(
+            "https://control.msg91.com/api/v5/flow",
+            {
+                method: "POST",
+                headers: {
+                    accept: "application/json",
+                    authkey: process.env.MSG91_AUTH_KEY,
+                    "content-type": "application/json"
+                },
+                body: JSON.stringify({
+                    template_id: process.env.MSG91_TEMPLATE_ID,
+                    short_url: "0",
+                    realTimeResponse: "1",
+                    recipients: [
+                        {
+                            mobiles: `91${mobile}`,
+                            OTP: otp
+                        }
+                    ]
+                })
+            }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok) {
+            console.error("MSG91 ERROR:", result);
+
+            return res.status(400).json({
+                success: false,
+                message: "Unable to send OTP",
+                error: result
+            });
+        }
+
+        await otpModal.deleteMany({ mobile });
+
+        await otpModal.create({
+            mobile,
+            otp,
+            expiresAt: new Date(Date.now() + 5 * 60 * 1000)
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "OTP sent successfully"
+        });
+
+    } catch (error) {
+        console.error("SEND OTP ERROR:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Failed to send OTP"
+        });
+    }
+};
 
 
 export const registerViaOtp = async (req, res) => {

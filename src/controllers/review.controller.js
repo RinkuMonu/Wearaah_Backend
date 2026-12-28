@@ -3,6 +3,10 @@ import mongoose from "mongoose";
 import orderModal from "../models/order.modal.js";
 import productVariantModel from "../models/productVariant.model.js";
 import Review from "../models/review.model.js";
+import {
+  notifyNewReview,
+  publishAdminNotificationSafely,
+} from "../service/adminNotification.service.js";
 import productQueue from "../queues/productQueues/product.queue.js";
 
 
@@ -57,6 +61,7 @@ export const createReview = async (req, res) => {
     const variant = await productVariantModel
       .findById(variantId)
       .select("productId")
+      .populate("productId", "name")
       .lean();
 
     if (!variant) {
@@ -66,7 +71,8 @@ export const createReview = async (req, res) => {
       });
     }
 
-    const productId = variant.productId;
+    const productId = variant.productId?._id || variant.productId;
+    const productName = variant.productId?.name || "Product";
 
     // 2. Order validation
     let order = null;
@@ -121,6 +127,11 @@ export const createReview = async (req, res) => {
       rvImages,
       ratingBreakdown: ratingBreakdown || {}
     });
+
+    await publishAdminNotificationSafely(
+      `review ${review._id}`,
+      () => notifyNewReview({ review, customerName: req.user.name, productName })
+    );
 
     // 5. Update product rating
     await productQueue.add(

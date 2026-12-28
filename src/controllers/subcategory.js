@@ -4,6 +4,7 @@ import { deleteLocalFile } from "../config/multer.js";
 import SubCategory from "../models/subcategory.modal.js";
 import Category from "../models/category.model.js";
 import Product from "../models/product.model.js";
+import { getCache, setCache, invalidateCachePrefix } from "../utils/cache.js";
 
 const CATALOG_BLUEPRINT = [
   {
@@ -122,42 +123,56 @@ const CATALOG_BLUEPRINT = [
 let hasEnsuredCatalogSubCategories = false;
 
 export async function ensureCatalogSubCategories() {
-  let createdCount = 0;
+  const [existingCats, existingSubs] = await Promise.all([
+    Category.find().select("_id name displayOrder").lean(),
+    SubCategory.find().select("_id categoryId name slug").lean(),
+  ]);
+
+  const catByLowerName = new Map(
+    existingCats.map((c) => [String(c.name || "").trim().toLowerCase(), c])
+  );
+  let maxOrder = existingCats.reduce(
+    (max, c) => Math.max(max, Number(c.displayOrder) || 0),
+    0
+  );
+
+  const subSlugSet = new Set(existingSubs.map((s) => String(s.slug || "").toLowerCase()));
+  const subKeySet = new Set(
+    existingSubs.map((s) => `${String(s.categoryId)}:${String(s.name || "").trim().toLowerCase()}`)
+  );
+
+  const subsToInsert = [];
+
   for (const group of CATALOG_BLUEPRINT) {
-    const nameRegexes = group.categoryNames.map(
-      (n) => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
-    );
-    let category = await Category.findOne({ name: { $in: nameRegexes } });
+    let category = null;
+    for (const candidateName of group.categoryNames) {
+      category = catByLowerName.get(candidateName.toLowerCase());
+      if (category) break;
+    }
+
     if (!category) {
-      const lastCat = await Category.findOne()
-        .sort({ displayOrder: -1 })
-        .select("displayOrder")
-        .lean();
-      const nextOrder = (Number(lastCat?.displayOrder) || 0) + 1;
-      category = await Category.create({
+      maxOrder += 1;
+      const createdCat = await Category.create({
         name: group.defaultCategory.name,
         description: group.defaultCategory.description,
-        displayOrder: nextOrder,
+        displayOrder: maxOrder,
         showOnHome: group.defaultCategory.showOnHome,
         smallimage: "/uploads/category-placeholder.png",
         isActive: true,
       });
+      category = createdCat.toObject();
+      catByLowerName.set(group.defaultCategory.name.toLowerCase(), category);
     }
 
     for (let i = 0; i < group.subcategories.length; i++) {
       const subName = group.subcategories[i];
       const subSlug = slugify(subName, { lower: true, strict: true });
-      const exists = await SubCategory.findOne({
-        $or: [
-          { categoryId: category._id, name: new RegExp(`^${subName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
-          { slug: subSlug },
-        ],
-      })
-        .select("_id")
-        .lean();
+      const key = `${String(category._id)}:${subName.toLowerCase()}`;
 
-      if (!exists) {
-        await SubCategory.create({
+      if (!subKeySet.has(key) && !subSlugSet.has(subSlug)) {
+        subKeySet.add(key);
+        subSlugSet.add(subSlug);
+        subsToInsert.push({
           categoryId: category._id,
           name: subName,
           slug: subSlug,
@@ -168,11 +183,14 @@ export async function ensureCatalogSubCategories() {
           displayOrder: i + 1,
           isActive: true,
         });
-        createdCount += 1;
       }
     }
   }
-  return createdCount;
+
+  if (subsToInsert.length > 0) {
+    await SubCategory.insertMany(subsToInsert, { ordered: false }).catch(() => {});
+  }
+  return subsToInsert.length;
 }
 
 export const seedCatalogSubCategories = async (_req, res) => {
@@ -376,12 +394,15 @@ export const subgetCategories = async (req, res) => {
       .lean();
 
     const subIds = categories.map((sc) => sc._id);
-    const counts = subIds.length
-      ? await Product.aggregate([
-          { $match: { subCategoryId: { $in: subIds } } },
-          { $group: { _id: "$subCategoryId", count: { $sum: 1 } } },
-        ])
-      : [];
+    const [counts, total] = await Promise.all([
+      subIds.length
+        ? Product.aggregate([
+            { $match: { subCategoryId: { $in: subIds } } },
+            { $group: { _id: "$subCategoryId", count: { $sum: 1 } } },
+          ])
+        : Promise.resolve([]),
+      SubCategory.countDocuments(filter),
+    ]);
     const countMap = Object.fromEntries(
       counts.map((item) => [String(item._id), item.count])
     );
@@ -390,8 +411,6 @@ export const subgetCategories = async (req, res) => {
       ...sc,
       productCount: countMap[String(sc._id)] || 0,
     }));
-
-    const total = await SubCategory.countDocuments(filter);
 
     return res.status(200).json({
       success: true,
@@ -435,10 +454,15 @@ export const getSubCategoriesByCategory = async (req, res) => {
 
     const { categoryId } = req.params;
     const { gender } = req.query;
+    const cacheKey = `subcategory:byCat:${categoryId}:${gender || "all"}`;
+    const cached = await getCache(cacheKey);
+    if (cached) {
+      return res.status(200).json(cached);
+    }
 
     let targetCatId = categoryId;
     if (!mongoose.isValidObjectId(categoryId)) {
-      const cat = await Category.findOne({ slug: categoryId });
+      const cat = await Category.findOne({ slug: categoryId }).select("_id").lean();
       if (cat) {
         targetCatId = cat._id;
       } else {
@@ -465,15 +489,16 @@ export const getSubCategoriesByCategory = async (req, res) => {
       filter.gender = gender;
     }
 
-    const subcategories = await SubCategory.find(filter).sort({
-      displayOrder: 1,
-      createdAt: -1,
-    });
+    const subcategories = await SubCategory.find(filter)
+      .sort({ displayOrder: 1, createdAt: -1 })
+      .lean();
 
-    return res.status(200).json({
+    const payload = {
       success: true,
       subcategories,
-    });
+    };
+    await setCache(cacheKey, payload, 60);
+    return res.status(200).json(payload);
   } catch (error) {
     console.log(error);
     return res.status(500).json({

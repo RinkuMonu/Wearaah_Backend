@@ -6,6 +6,7 @@ import brandModal from "../models/brand.modal.js";
 import slugify from "slugify";
 import mongoose from "mongoose";
 import sellerModal from "../models/roleWiseModal/seller.modal.js";
+import { reconcileProductInventory } from "../service/inventoryNotification.service.js";
 
 const getSellerForUser = async (userId) => {
   let seller = await sellerModal.findOne({ userId }).select("_id userId");
@@ -234,16 +235,29 @@ export const createProduct = async (req, res) => {
       });
     }
 
+    const isAdminUser = ["superadmin", "admin"].includes(
+      String(req.user?.role || "").toLowerCase()
+    );
     let seller;
 
     if (
-      String(req.user?.role || "").toLowerCase() === "superadmin" &&
+      isAdminUser &&
       req.body.sellerId &&
       mongoose.isValidObjectId(req.body.sellerId)
     ) {
       seller = await sellerModal.findById(req.body.sellerId).select("_id");
     } else {
       seller = await getSellerForUser(userId);
+    }
+
+    if (!seller && isAdminUser) {
+      seller = await sellerModal.findOne().sort({ createdAt: 1 }).select("_id");
+      if (!seller) {
+        seller = await sellerModal.create({
+          userId,
+          shopName: "Wearaah Official",
+        });
+      }
     }
 
     if (!seller) {
@@ -534,6 +548,8 @@ export const createProduct = async (req, res) => {
         }
       }
 
+      await reconcileProductInventory(product._id);
+
       if (defaultVariant) {
         product.defaultVariantId = defaultVariant._id;
         await product.save();
@@ -573,6 +589,7 @@ export const getProducts = async (req, res) => {
       sort,
       page = 1,
       limit = 10,
+      status,
       isTrending,
       isBestSelling,
       isTopRated,
@@ -828,6 +845,39 @@ export const getProducts = async (req, res) => {
     let products;
     let totalCount;
 
+    /* ---------------- ADMIN STATUS FILTER ---------------- */
+
+    if (status === "out_of_stock") {
+      pipeline.push({
+        $match: { totalStock: { $lte: 0 } },
+      });
+    } else if (status === "active") {
+      pipeline.push({
+        $match: {
+          totalStock: { $gt: 0 },
+          status: { $nin: ["draft", "pending", "rejected"] },
+          isActive: { $ne: false },
+        },
+      });
+    } else if (status === "draft") {
+      pipeline.push({
+        $match: {
+          status: { $in: ["draft", "pending"] },
+        },
+      });
+    } else if (status === "archived") {
+      pipeline.push({
+        $match: {
+          $or: [
+            { status: "rejected" },
+            { isActive: false },
+          ],
+        },
+      });
+    }
+
+    /* ---------------- SORT ---------------- */
+
     if (canPaginateEarly) {
       const [countRes, pageDocs] = await Promise.all([
         Product.countDocuments(productMatch),
@@ -962,7 +1012,7 @@ export const getProductsForWeb = async (req, res) => {
       if (mongoose.isValidObjectId(category)) {
         productMatch.categoryId = new mongoose.Types.ObjectId(category);
       } else {
-        const cat = await Category.findOne({ slug: category });
+        const cat = await Category.findOne({ slug: category }).select("_id").lean();
         if (cat) {
           productMatch.categoryId = cat._id;
         } else {
@@ -991,7 +1041,7 @@ export const getProductsForWeb = async (req, res) => {
       if (mongoose.isValidObjectId(subCategory)) {
         productMatch.subCategoryId = new mongoose.Types.ObjectId(subCategory);
       } else {
-        const subCat = await SubCategory.findOne({ slug: subCategory });
+        const subCat = await SubCategory.findOne({ slug: subCategory }).select("_id").lean();
         if (subCat) {
           productMatch.subCategoryId = subCat._id;
         } else {
@@ -1061,9 +1111,13 @@ export const getProductsForWeb = async (req, res) => {
             },
             {
               $project: {
+                _id: 1,
+                productId: 1,
                 sellingPrice: "$pricing.sellingPrice",
                 mrp: "$pricing.mrp",
-                color: "$attributes.color",
+                color: 1,
+                size: 1,
+                stock: 1,
               },
             },
           ],
@@ -1076,8 +1130,11 @@ export const getProductsForWeb = async (req, res) => {
       {
         $lookup: {
           from: "categories",
-          localField: "categoryId",
-          foreignField: "_id",
+          let: { cid: "$categoryId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$cid"] } } },
+            { $project: { name: 1 } },
+          ],
           as: "category",
         },
       },
@@ -1086,8 +1143,11 @@ export const getProductsForWeb = async (req, res) => {
       {
         $lookup: {
           from: "subcategories",
-          localField: "subCategoryId",
-          foreignField: "_id",
+          let: { scid: "$subCategoryId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$scid"] } } },
+            { $project: { sizeType: 1 } },
+          ],
           as: "subCategory",
         },
       },
@@ -1097,8 +1157,11 @@ export const getProductsForWeb = async (req, res) => {
       {
         $lookup: {
           from: "brands",
-          localField: "brandId",
-          foreignField: "_id",
+          let: { bid: "$brandId" },
+          pipeline: [
+            { $match: { $expr: { $eq: ["$_id", "$$bid"] } } },
+            { $project: { name: 1 } },
+          ],
           as: "brand",
         },
       },
@@ -1729,25 +1792,47 @@ export const updateProduct = async (req, res) => {
 
     /* ------------ STATUS LOGIC ------------ */
 
-    if (req.body.status === "draft") {
-      updates.status = "draft";
-      updates.isActive = true;
-    } else if (req.body.status === "active" || req.body.status === "approved") {
-      updates.status = "approved";
-      updates.isActive = true;
-    } else if (req.body.status === "archived" || req.body.status === "rejected") {
-      updates.status = "rejected";
-      updates.isActive = false;
-    } else {
-      updates.status = "pending";
-      updates.isActive = true;
-    }
+    /* ------------ STATUS LOGIC ------------ */
 
+    if (req.body.status !== undefined) {
+      if (req.body.status === "draft") {
+        updates.status = "draft";
+        updates.isActive = true;
+      } else if (
+        req.body.status === "active" ||
+        req.body.status === "approved"
+      ) {
+        updates.status = "approved";
+        updates.isActive = true;
+      } else if (
+        req.body.status === "archived" ||
+        req.body.status === "rejected"
+      ) {
+        updates.status = "rejected";
+        updates.isActive = false;
+      } else if (req.body.status === "out_of_stock") {
+        // Set all variants stock to zero
+        await ProductVariant.updateMany(
+          { productId: product._id },
+          { $set: { stock: 0 } }
+        );
+
+        updates.status = "approved";
+        updates.isActive = true;
+      } else {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid product status",
+        });
+      }
+    }
     const updatedProduct = await Product.findByIdAndUpdate(
       product._id,
       updates,
       { new: true, runValidators: true },
     );
+
+    await reconcileProductInventory(product._id);
 
     return res.json({
       success: true,
@@ -1877,6 +1962,8 @@ export const adminUpdateProduct = async (req, res) => {
       updates,
       { new: true },
     );
+
+    await reconcileProductInventory(product._id);
 
     return res.json({
       success: true,

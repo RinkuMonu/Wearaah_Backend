@@ -4,6 +4,7 @@ import ProductVariant from "../models/productVariant.model.js";
 import Wishlist from "../models/wishlist.model.js";
 import reviewModel from "../models/review.model.js";
 import Seller from "../models/roleWiseModal/seller.modal.js";
+import { reconcileProductInventory } from "../service/inventoryNotification.service.js";
 
 /* =========================
    COMMON HELPERS
@@ -293,6 +294,8 @@ export const addVariant = async (req, res) => {
       },
     });
 
+    await reconcileProductInventory(productId);
+
     return res.status(201).json({
       success: true,
       message: "Variant(s) added successfully and sent for QC",
@@ -458,6 +461,8 @@ export const updateVariant = async (req, res) => {
       }
     );
 
+    await reconcileProductInventory(variant.productId);
+
     if (isImagesChanged) {
       await Product.findByIdAndUpdate(variant.productId, {
         isNewVariantAdd: true,
@@ -558,6 +563,7 @@ export const updateVariantStock = async (req, res) => {
     }
 
     const bulkOps = [];
+    const variantIds = [];
 
     for (const item of variants) {
       if (!mongoose.Types.ObjectId.isValid(item.id)) continue;
@@ -572,6 +578,7 @@ export const updateVariantStock = async (req, res) => {
           update: { $set: { stock: newStock } },
         },
       });
+      variantIds.push(item.id);
     }
 
     if (bulkOps.length === 0) {
@@ -581,7 +588,16 @@ export const updateVariantStock = async (req, res) => {
       });
     }
 
+    const variantsToUpdate = await ProductVariant.find({
+      _id: { $in: variantIds },
+    })
+      .select("productId")
+      .lean();
+
     await ProductVariant.bulkWrite(bulkOps);
+    await reconcileProductInventory(
+      variantsToUpdate.map((variant) => variant.productId)
+    );
 
     return res.status(200).json({
       success: true,
@@ -982,6 +998,7 @@ export const updateVariantStatusByAdmin = async (req, res) => {
     }
 
     await variant.save();
+    await reconcileProductInventory(variant.productId);
 
     return res.status(200).json({
       success: true,
@@ -1020,6 +1037,8 @@ export const deleteVariant = async (req, res) => {
         message: "Variant not found",
       });
     }
+
+    await reconcileProductInventory(variant.productId);
 
     return res.status(200).json({
       success: true,

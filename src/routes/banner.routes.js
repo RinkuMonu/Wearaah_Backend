@@ -19,6 +19,18 @@ import {
 
 const router = express.Router();
 
+const handleBannerUpload = (req, res, next) => {
+  upload.single("image")(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({
+        success: false,
+        message: err.message || "Banner image upload failed",
+      });
+    }
+    next();
+  });
+};
+
 // Public routes
 router.get("/", getBanners);
 router.get("/active", getActiveBanners);
@@ -37,7 +49,7 @@ router.post(
   "/",
   protect,
   isSuperAdmin,
-  upload.single("image"),
+  handleBannerUpload,
   createBanner
 );
 
@@ -45,7 +57,7 @@ router.put(
   "/:id",
   protect,
   isSuperAdmin,
-  upload.single("image"),
+  handleBannerUpload,
   updateBanner
 );
 

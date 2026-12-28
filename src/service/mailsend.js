@@ -104,11 +104,11 @@ export const sendInvoiceEmail = async ({ variables }) => {
             ],
 
             from: {
-                name: "Finunique Small private Limited",
-                email: "no-reply@finuniques.in"
+                name: "Wearaah",
+                email: "no-reply@wearaah.com"
             },
 
-            domain: "finuniques.in",
+            domain: "wearaah.com",
             template_id: "offline_Invoice_Gen_temp"
         };
 

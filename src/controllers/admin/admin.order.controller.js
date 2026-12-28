@@ -1,6 +1,14 @@
 
 import mongoose from "mongoose";
 import orderModal from "../../models/order.modal.js";
+import {
+    emitAdminNotifications,
+    notifyPaymentSucceeded,
+    notifyRefundProcessed,
+    notifyOrderStatusChanged,
+    publishAdminNotificationSafely,
+} from "../../service/adminNotification.service.js";
+import { restoreOrderInventory } from "../../service/inventoryNotification.service.js";
 
 // All valid order statuses
 const validOrderStatuses = [
@@ -158,6 +166,7 @@ export const getOrderById = async (req, res) => {
 // UPDATE ORDER STATUS
 // ======================================
 export const updateOrderStatus = async (req, res) => {
+    let session;
     try {
         const { id } = req.params;
         const {
@@ -200,14 +209,22 @@ export const updateOrderStatus = async (req, res) => {
             });
         }
 
-        const order = await orderModal.findById(id);
+        session = await mongoose.startSession();
+        session.startTransaction();
+        const order = await orderModal.findById(id).session(session);
 
         if (!order) {
+            await session.abortTransaction();
+            await session.endSession();
+            session = null;
             return res.status(404).json({
                 success: false,
                 message: "Order not found",
             });
         }
+
+        const previousOrderStatus = order.orderStatus;
+        const previousPaymentStatus = order.paymentStatus;
 
         if (orderStatus) {
             order.orderStatus = orderStatus;
@@ -270,7 +287,52 @@ export const updateOrderStatus = async (req, res) => {
             order.trackingNumber = String(trackingNumber).trim();
         }
 
-        await order.save();
+        await order.save({ session });
+
+        let stockNotificationDocs = [];
+        if (
+            orderStatus &&
+            ["cancelled", "returned"].includes(orderStatus) &&
+            previousOrderStatus !== orderStatus
+        ) {
+            stockNotificationDocs = await restoreOrderInventory(order, session);
+        }
+
+        await session.commitTransaction();
+        await session.endSession();
+        session = null;
+
+        if (stockNotificationDocs.length > 0) {
+            await publishAdminNotificationSafely(
+                `inventory after ${orderStatus} order ${order.orderNumber}`,
+                () => emitAdminNotifications(stockNotificationDocs)
+            );
+        }
+
+        await publishAdminNotificationSafely(
+            `admin order status ${order.orderNumber}`,
+            () => notifyOrderStatusChanged(order, previousOrderStatus, order.orderStatus)
+        );
+
+        if (
+            previousPaymentStatus !== "paid" &&
+            order.paymentStatus === "paid"
+        ) {
+            await publishAdminNotificationSafely(
+                `payment ${order.orderNumber}`,
+                () => notifyPaymentSucceeded(order)
+            );
+        }
+
+        if (
+            previousPaymentStatus !== "refunded" &&
+            order.paymentStatus === "refunded"
+        ) {
+            await publishAdminNotificationSafely(
+                `refund ${order.orderNumber}`,
+                () => notifyRefundProcessed(order)
+            );
+        }
 
         return res.status(200).json({
             success: true,
@@ -278,6 +340,12 @@ export const updateOrderStatus = async (req, res) => {
             order,
         });
     } catch (error) {
+        if (session?.inTransaction()) {
+            await session.abortTransaction();
+        }
+        if (session) {
+            await session.endSession();
+        }
         console.log("Update Order Status Error:", error);
 
         return res.status(500).json({

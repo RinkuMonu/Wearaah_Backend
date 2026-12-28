@@ -28,7 +28,8 @@ export const protect = async (req, res, next) => {
 
     const user = await userModal
       .findById(decoded.id)
-      .select("_id name email role forceLogout");
+      .select("_id name email role forceLogout")
+      .lean();
 
     if (!user) {
       return res.status(401).json({

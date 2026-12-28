@@ -166,7 +166,7 @@ const orderSchema = new mongoose.Schema(
 
     paymentMethod: {
       type: String,
-      enum: ["COD", "UPI", "CARD", "NETBANKING", "WALLET"],
+      enum: ["COD", "UPI", "CARD", "NETBANKING", "WALLET", "ONLINE"],
       default: "UPI",
       required: true,
     },
@@ -190,6 +190,8 @@ const orderSchema = new mongoose.Schema(
       enum: ["pending", "processing", "completed", ""],
       default: ""
     },
+    inventoryDeductedAt: Date,
+    inventoryRestoredAt: Date,
 
     isPaid: { type: Boolean, default: false },
 

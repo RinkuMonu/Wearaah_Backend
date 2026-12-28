@@ -12,7 +12,13 @@ const connectDB = async () => {
       throw new Error("MONGO_URI is not defined in environment variables");
     }
 
-    await mongoose.connect(uri);
+    await mongoose.connect(uri, {
+      maxPoolSize: 20,
+      minPoolSize: 5,
+      serverSelectionTimeoutMS: 10000,
+      socketTimeoutMS: 45000,
+      family: 4,
+    });
     console.log("✅ MongoDB connected successfully to Atlas Cluster");
   } catch (error) {
     console.error("❌ MongoDB error:", error.message);

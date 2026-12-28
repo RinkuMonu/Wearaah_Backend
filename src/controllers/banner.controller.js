@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Banner from "../models/banner.model.js";
+import { getCache, setCache, invalidateCachePrefix } from "../utils/cache.js";
 
 // Allowed fields for create/update
 const allowedFields = [
@@ -119,6 +120,8 @@ export const createBanner = async (req, res) => {
       images: image,
       addedBy: req.user?._id || req.user?.id || null,
     });
+
+    await invalidateCachePrefix("banner:");
 
     return res.status(201).json({
       success: true,
@@ -244,6 +247,11 @@ export const getActiveBanners = async (req, res) => {
     };
 
     const { deviceType, position, targetGender } = req.query;
+    const cacheKey = `banner:active:${deviceType || "all"}:${position || "all"}:${targetGender || "all"}`;
+    const cached = await getCache(cacheKey);
+    if (cached) {
+      return res.status(200).json(cached);
+    }
 
     if (deviceType) filter.deviceType = { $in: [deviceType, "both"] };
     applyPositionFilter(filter, position);
@@ -255,13 +263,16 @@ export const getActiveBanners = async (req, res) => {
     const banners = await Banner.find(filter)
       .populate("category", "name slug")
       .populate("subcategory", "name slug")
-      .sort({ displayOrder: 1, createdAt: -1 });
+      .sort({ displayOrder: 1, createdAt: -1 })
+      .lean();
 
-    return res.status(200).json({
+    const payload = {
       success: true,
       count: banners.length,
       banners,
-    });
+    };
+    await setCache(cacheKey, payload, 60);
+    return res.status(200).json(payload);
   } catch (error) {
     console.error("Get Active Banners Error:", error);
 
@@ -351,6 +362,7 @@ export const updateBanner = async (req, res) => {
     Object.assign(banner, updates);
 
     await banner.save();
+    await invalidateCachePrefix("banner:");
 
     return res.status(200).json({
       success: true,
@@ -399,6 +411,8 @@ export const updateBannerStatus = async (req, res) => {
         message: "Banner not found",
       });
     }
+
+    await invalidateCachePrefix("banner:");
 
     return res.status(200).json({
       success: true,

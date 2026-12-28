@@ -7,6 +7,7 @@ import {
   StaffMember,
   StoreSettings,
 } from "../../models/adminOperations.model.js";
+import { reconcileProductInventory } from "../../service/inventoryNotification.service.js";
 
 const DEFAULT_ROLES = [
   {
@@ -163,6 +164,8 @@ export const adjustInventoryStock = async (req, res) => {
       performedBy,
     });
 
+    await reconcileProductInventory(product._id);
+
     res.status(201).json({ success: true, log });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -173,14 +176,23 @@ export const updateInventoryThreshold = async (req, res) => {
   try {
     const { productId } = req.params;
     const { lowStockThreshold } = req.body;
+    const threshold = Number(lowStockThreshold);
+    if (!Number.isFinite(threshold) || threshold < 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Low-stock threshold must be a non-negative number",
+      });
+    }
+
     const product = await Product.findByIdAndUpdate(
       productId,
-      { lowStockThreshold: Number(lowStockThreshold) },
+      { lowStockThreshold: threshold },
       { new: true }
     );
     if (!product) {
       return res.status(404).json({ success: false, message: "Product not found" });
     }
+    await reconcileProductInventory(product._id);
     res.json({ success: true, product });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

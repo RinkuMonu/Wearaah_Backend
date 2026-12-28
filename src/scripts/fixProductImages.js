@@ -1,4 +1,5 @@
-﻿import mongoose from "mongoose";
+﻿
+import mongoose from "mongoose";
 import Product from "../models/product.model.js";
 
 const pool = [
@@ -17,11 +18,11 @@ async function main() {
   const products = await Product.find({}).select("_id name productImage").lean();
   let updated = 0;
   for (let i = 0; i < products.length; i++) {
-    const imgs = [0,1,2,3].map((k) => pool[(i + k) % pool.length]);
+    const imgs = [0, 1, 2, 3].map((k) => pool[(i + k) % pool.length]);
     await Product.updateOne({ _id: products[i]._id }, { $set: { productImage: imgs } });
     updated++;
   }
   console.log(JSON.stringify({ matched: products.length, updated }));
   await mongoose.disconnect();
 }
-main().catch(async (e) => { console.error(e); try { await mongoose.disconnect(); } catch {} process.exit(1); });
+main().catch(async (e) => { console.error(e); try { await mongoose.disconnect(); } catch { } process.exit(1); });

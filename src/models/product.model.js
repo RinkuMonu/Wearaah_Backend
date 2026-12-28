@@ -55,6 +55,15 @@ const productSchema = new mongoose.Schema(
       default: 10,
       min: 0,
     },
+    totalStock: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lowStockAlertActive: { type: Boolean, default: false, select: false },
+    lowStockAlertCycle: { type: Number, default: 0, select: false },
+    outOfStockAlertActive: { type: Boolean, default: false, select: false },
+    outOfStockAlertCycle: { type: Number, default: 0, select: false },
     countryOfOrigin: {
       type: String,
       default: "india",
@@ -206,5 +215,11 @@ productSchema.index({ categoryId: 1, subCategoryId: 1, brandId: 1 });
 productSchema.index({ sellerId: 1 });
 productSchema.index({ name: "text", description: "text", keywords: "text" });
 productSchema.index({ rating: -1 });
+productSchema.index({ isActive: 1, createdAt: -1, _id: -1 });
+productSchema.index({ isActive: 1, status: 1, "productVideo.uploadedAt": -1 });
+productSchema.index({ isActive: 1, categoryId: 1, createdAt: -1 });
+productSchema.index({ isActive: 1, subCategoryId: 1, createdAt: -1 });
+productSchema.index({ isActive: 1, isTrending: 1, createdAt: -1 });
+productSchema.index({ isActive: 1, isNewArrival: 1, createdAt: -1 });
 
 export default mongoose.model("Product", productSchema);

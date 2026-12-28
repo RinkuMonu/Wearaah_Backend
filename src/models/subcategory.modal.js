@@ -63,6 +63,7 @@ const subcategorySchema = new mongoose.Schema({
     isActive: { type: Boolean, default: true }
 },
     { timestamps: true });
-subcategorySchema.index({ categoryId: 1, name: 1 }, { unique: true })
+subcategorySchema.index({ categoryId: 1, name: 1 }, { unique: true });
+subcategorySchema.index({ isActive: 1, displayOrder: 1, createdAt: 1 });
 const SubCategory = mongoose.model("SubCategory", subcategorySchema);
 export default SubCategory;
